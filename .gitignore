@@ -1,0 +1,11 @@
+.env
+.env.*
+!.env.example
+acme-webroot/*
+!acme-webroot/.gitkeep
+letsencrypt/
+certs/
+data/
+*.pem
+*.key
+.DS_Store

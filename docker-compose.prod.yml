@@ -1,0 +1,47 @@
+name: tcloud-nginx
+
+x-logging: &logging
+  driver: json-file
+  options: {max-size: 50m, max-file: "5"}
+
+services:
+  frontend:
+    build:
+      context: ../tcloud-frontend
+    image: tcloud-frontend:local
+    container_name: tcloud-nginx-frontend
+    environment:
+      API_UPSTREAM: http://app:8000
+    expose:
+      - "80"
+    networks:
+      - backend
+      - edge
+    restart: unless-stopped
+    logging: *logging
+
+  proxy:
+    image: nginx:1.30.8-alpine
+    container_name: tcloud-nginx-proxy
+    environment:
+      DOMAIN: ${DOMAIN:?Copy .env.example to .env and set DOMAIN}
+    depends_on:
+      - frontend
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/${NGINX_TEMPLATE:-bootstrap.conf.template}:/etc/nginx/templates/default.conf.template:ro
+      - ./acme-webroot:/var/www/certbot:ro
+      - /etc/letsencrypt:/etc/letsencrypt:ro
+    networks:
+      - edge
+    restart: unless-stopped
+    logging: *logging
+
+networks:
+  backend:
+    external: true
+    name: ${BACKEND_NETWORK:-tcloud_default}
+  edge:
+    name: tcloud-nginx-edge
