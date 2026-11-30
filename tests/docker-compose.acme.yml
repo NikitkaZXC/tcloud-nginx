@@ -1,0 +1,37 @@
+name: tcloud-nginx-test
+
+services:
+  proxy:
+    container_name: tcloud-nginx-test
+    ports: !reset []
+    networks:
+      edge:
+        aliases: [tcloud.test, new.tcloud.test, flower.tcloud.test]
+
+  certbot:
+    container_name: tcloud-certbot-test
+    environment:
+      REQUESTS_CA_BUNDLE: /pebble/pebble.minica.pem
+    volumes:
+      - ./tests/pebble.minica.pem:/pebble/pebble.minica.pem:ro
+    networks: [edge]
+    depends_on:
+      pebble: {condition: service_started}
+
+  pebble:
+    image: ghcr.io/letsencrypt/pebble:2.9.0
+    command: ["-config", "/pebble-config.json"]
+    environment:
+      PEBBLE_VA_NOSLEEP: "1"
+      PEBBLE_WFE_NONCEREJECT: "0"
+    volumes:
+      - ./tests/pebble-config.json:/pebble-config.json:ro
+    networks: [edge]
+
+  tcloud-frontend:
+    image: nginx:1.30.8-alpine
+    networks: [edge]
+
+networks:
+  edge:
+    name: tcloud-nginx-test
