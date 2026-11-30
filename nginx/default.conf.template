@@ -1,11 +1,16 @@
 include /etc/nginx/snippets/http.conf;
 
 server {
-    listen 80 default_server;
+    listen 8080 default_server;
     server_name _;
 
     location ^~ /.well-known/acme-challenge/ {
         root /var/www/certbot;
+    }
+
+    location = /healthz {
+        access_log off;
+        return 200;
     }
 
     location / {

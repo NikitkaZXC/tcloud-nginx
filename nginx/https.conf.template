@@ -1,7 +1,5 @@
 server {
     server_name ${DOMAIN};
-    ssl_certificate /etc/letsencrypt/live/${DOMAIN}/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/${DOMAIN}/privkey.pem;
     include /etc/nginx/snippets/tls.conf;
 
     gzip off;
@@ -25,22 +23,19 @@ server {
         proxy_pass $frontend;
     }
 
-    location /api/ {
-        limit_req zone=api burst=200 nodelay;
+    location = /api/auth/signin {
+        limit_req zone=auth burst=20 nodelay;
         proxy_pass $frontend;
     }
 
-    location ~ ^/api/auth/(signin|refresh)$ {
-        limit_req zone=auth burst=10 nodelay;
-        proxy_pass $frontend;
-    }
-
-    location ~ ^/api/(files/[^/]+/(download|thumb)|tasks/[^/]+/archive|uploads|uploads/sessions/[^/]+|storages/[^/]+/photo)$ {
+    location = /api/auth/refresh {
+        limit_req zone=auth burst=20 nodelay;
         proxy_pass $frontend;
     }
 
     location @too_many_requests {
         default_type application/json;
-        return 429 '{"detail":"Too many requests"}';
+        add_header Retry-After 60 always;
+        return 429 '{"error":{"code":"rate_limited","message":"Too many requests","retry_after":60}}';
     }
 }

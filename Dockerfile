@@ -1,0 +1,21 @@
+FROM nginx:1.30.8-alpine
+
+LABEL org.opencontainers.image.source="https://github.com/NikitkaZXC/tcloud-nginx" \
+      org.opencontainers.image.licenses="MIT"
+
+RUN apk add --no-cache certbot openssl && \
+    rm /etc/nginx/conf.d/default.conf && \
+    sed -i -e '/^user /d' -e 's,^pid .*,pid /tmp/nginx.pid;,' /etc/nginx/nginx.conf && \
+    mkdir -p /etc/letsencrypt /var/lib/letsencrypt /var/log/letsencrypt /var/www/certbot && \
+    chown -R nginx:nginx /etc/nginx/conf.d /var/cache/nginx /etc/letsencrypt /var/lib/letsencrypt /var/log/letsencrypt /var/www/certbot
+
+COPY nginx/default.conf.template nginx/https.conf.template /etc/nginx/templates/
+COPY nginx/flower.conf.template /etc/nginx/flower.conf.template
+COPY nginx/snippets /etc/nginx/snippets
+COPY --chmod=755 scripts/flower.sh /docker-entrypoint.d/25-flower.sh
+COPY --chmod=755 scripts/nginx-tls.sh /docker-entrypoint.d/40-nginx-tls.sh
+COPY --chmod=755 scripts/certbot.sh /usr/local/bin/certbot-loop
+
+USER nginx
+
+EXPOSE 8080 8443

@@ -5,10 +5,8 @@ map $http_upgrade $connection_upgrade {
 
 server {
     server_name ${FLOWER_DOMAIN};
-    ssl_certificate /etc/letsencrypt/live/${DOMAIN}/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/${DOMAIN}/privkey.pem;
     include /etc/nginx/snippets/tls.conf;
-    include /etc/nginx/flower-allow.conf;
+    include /etc/nginx/conf.d/flower-allow.inc;
 
     location / {
         set $flower http://flower:5555;

@@ -3,11 +3,7 @@ services:
     environment:
       FLOWER_DOMAIN: ${FLOWER_DOMAIN:?Set FLOWER_DOMAIN in .env}
       FLOWER_ALLOW: ${FLOWER_ALLOW:?Set FLOWER_ALLOW in .env}
-    volumes:
-      - ./nginx/flower.conf.template:/etc/nginx/templates/flower.conf.template:ro
-      - ./scripts/flower-allow.sh:/docker-entrypoint.d/25-flower-allow.sh:ro
-    networks:
-      - backend
+    networks: [backend]
 
 networks:
   backend:

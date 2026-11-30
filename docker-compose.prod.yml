@@ -4,44 +4,57 @@ x-logging: &logging
   driver: json-file
   options: {max-size: 50m, max-file: "5"}
 
+x-image: &image
+  image: ghcr.io/nikitkazxc/tcloud-nginx:${NGINX_VERSION:-latest}
+  read_only: true
+  restart: unless-stopped
+  logging: *logging
+
 services:
   proxy:
-    image: nginx:1.30.8-alpine
+    <<: *image
     container_name: tcloud-nginx
     environment:
       DOMAIN: ${DOMAIN:?Copy .env.example to .env and set DOMAIN}
     ports:
-      - "80:80"
-      - "443:443"
+      - "80:8080"
+      - "443:8443"
+    tmpfs: ["/tmp:uid=101", "/etc/nginx/conf.d:uid=101", "/var/cache/nginx:uid=101"]
     volumes:
-      - ./nginx/default.conf.template:/etc/nginx/templates/default.conf.template:ro
-      - ./nginx/https.conf.template:/etc/nginx/templates/https.conf.template:ro
-      - ./scripts/nginx-tls.sh:/docker-entrypoint.d/40-nginx-tls.sh:ro
-      - ./nginx/snippets:/etc/nginx/snippets:ro
-      - letsencrypt:/etc/letsencrypt:ro
-      - acme:/var/www/certbot:ro
-    networks:
-      - edge
-    restart: unless-stopped
-    logging: *logging
+      - certs:/etc/letsencrypt:ro
+      - acme-challenge:/var/www/certbot:ro
+    networks: [edge]
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+      start_interval: 2s
 
   certbot:
-    image: certbot/certbot:v5.10.0
+    <<: *image
     container_name: tcloud-certbot
-    entrypoint: ["/bin/sh", "/certbot.sh"]
+    command: ["certbot-loop"]
     environment:
       DOMAIN: ${DOMAIN:?Copy .env.example to .env and set DOMAIN}
       FLOWER_DOMAIN: ${FLOWER_DOMAIN:-}
       ACME_EMAIL: ${ACME_EMAIL:?Set ACME_EMAIL in .env}
+      ACME_SERVER: ${ACME_SERVER:-}
       CERTBOT_STAGING: ${CERTBOT_STAGING:-0}
+    tmpfs: ["/tmp:uid=101", "/var/lib/letsencrypt:uid=101", "/var/log/letsencrypt:uid=101"]
     volumes:
-      - ./scripts/certbot.sh:/certbot.sh:ro
-      - letsencrypt:/etc/letsencrypt
-      - acme:/var/www/certbot
+      - certs:/etc/letsencrypt
+      - acme-challenge:/var/www/certbot
+    healthcheck:
+      test: ["CMD", "openssl", "x509", "-checkend", "604800", "-noout", "-in", "/etc/letsencrypt/live/tcloud/fullchain.pem"]
+      interval: 1h
+      timeout: 5s
+      retries: 1
+      start_period: 15m
+      start_interval: 10s
     depends_on:
-      - proxy
-    restart: unless-stopped
-    logging: *logging
+      proxy: {condition: service_healthy}
 
 networks:
   edge:
@@ -49,5 +62,5 @@ networks:
     name: tcloud-edge
 
 volumes:
-  letsencrypt:
-  acme:
+  certs:
+  acme-challenge:
