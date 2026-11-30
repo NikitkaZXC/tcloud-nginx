@@ -1,0 +1,108 @@
+# Architecture
+
+## Image
+
+`Dockerfile`: `nginx:1.30.8-alpine` + Alpine `certbot` and `openssl`. One image for both containers, so Nginx and
+Certbot always come from one tested release. Baked in, no config bind mounts on the server:
+
+| Path in the image | Source | Role |
+|---|---|---|
+| `/etc/nginx/templates/default.conf.template` | `nginx/default.conf.template` | HTTP server on 8080: ACME webroot, `/healthz`, redirect to HTTPS |
+| `/etc/nginx/templates/https.conf.template` | `nginx/https.conf.template` | the site on 8443 (`server_name ${DOMAIN}`) |
+| `/etc/nginx/flower.conf.template` | `nginx/flower.conf.template` | Flower site, rendered only when `FLOWER_DOMAIN` is set |
+| `/etc/nginx/snippets/http.conf`, `tls.conf` | `nginx/snippets/` | http-level limits, TLS, timeouts; server-level listen, certificate, HSTS |
+| `/docker-entrypoint.d/25-flower.sh` | `scripts/flower.sh` | renders `flower.conf` and the `FLOWER_ALLOW` allowlist |
+| `/docker-entrypoint.d/40-nginx-tls.sh` | `scripts/nginx-tls.sh` | keeps HTTPS off until the certificate exists, starts the certificate watcher |
+| `/usr/local/bin/certbot-loop` | `scripts/certbot.sh` | issue/renew loop |
+
+The image runs as `nginx` (uid 101). `nginx.conf` has no `user` directive and keeps its pid in `/tmp`; Nginx listens
+on 8080/8443, Compose publishes them as 80/443.
+
+## Containers and networks
+
+`docker-compose.prod.yml` (project `tcloud-nginx`):
+
+| Service | Container | Command | Volumes | Network |
+|---|---|---|---|---|
+| `proxy` | `tcloud-nginx` | the image default (official entrypoint, then `nginx`) | `certs` ro, `acme-challenge` ro | `tcloud-edge` |
+| `certbot` | `tcloud-certbot` | `certbot-loop` | `certs`, `acme-challenge` | default (internet only) |
+
+Both are `read_only` with tmpfs for the paths they write (`/tmp`, `/etc/nginx/conf.d`, `/var/cache/nginx` for the
+proxy; `/tmp`, `/var/lib/letsencrypt`, `/var/log/letsencrypt` for certbot), `restart: unless-stopped`, json-file logs
+50 MB × 5 like the backend. `certbot` starts after `proxy` is healthy.
+
+- `tcloud-edge` (`172.31.250.0/24`) is external: `tcloud-frontend` creates it. The proxy reaches `tcloud-frontend:80`.
+- `docker-compose.flower.yml` (added by the Makefile when `FLOWER_DOMAIN` is set) passes `FLOWER_DOMAIN` and
+  `FLOWER_ALLOW` to the proxy and joins it to the backend network `${BACKEND_NETWORK:-tcloud_default}`
+  (`172.31.251.0/24`) to reach `flower:5555`.
+- Upstreams are variables resolved through Docker DNS (`resolver 127.0.0.11 valid=10s`), so the proxy starts even
+  when the frontend or Flower is down and follows their restarts.
+
+## Request path
+
+```mermaid
+sequenceDiagram
+    participant B as Browser
+    participant E as proxy (tcloud-nginx)
+    participant F as tcloud-frontend nginx
+    participant A as app (FastAPI)
+    B->>E: :80 any path
+    E-->>B: 301 https://host/path (ACME files served from the webroot)
+    B->>E: :443 TLS, HTTP/2
+    E->>F: HTTP/1.1, Host kept, X-Forwarded-For = client, X-Forwarded-Proto = https
+    F->>A: /api/* (X-Forwarded-For + edge address)
+    A-->>F: response (streamed)
+    F-->>E: + security headers
+    E-->>B: + HSTS, unbuffered
+```
+
+The edge knows only two paths, `/api/auth/signin` and `/api/auth/refresh` (an IP rate limit, security.md). Everything
+else, uploads and downloads included, goes through one `location /` with no request or response buffering, no body
+size limit and 1 h proxy timeouts; per-path body limits live in the frontend Nginx and the backend.
+
+## Certificate lifecycle
+
+There is exactly one lineage, `tcloud`: `/etc/letsencrypt/live/tcloud/{fullchain,privkey}.pem`, whatever the domain.
+Nginx always points at it, so a domain change can never leave Nginx on an old lineage.
+
+```mermaid
+flowchart TD
+    start["certbot-loop starts<br/>(proxy healthy)"] --> clean["delete every lineage except tcloud"]
+    clean --> server{"renewal conf server<br/>= wanted CA?"}
+    server -- "no (staging ↔ prod, ACME_SERVER)" --> force["--force-renewal"]
+    server -- "yes / first run" --> run
+    force --> run["certbot certonly --webroot --cert-name tcloud<br/>-d DOMAIN[,FLOWER_DOMAIN] --keep-until-expiring"]
+    run -- "ok" --> sleep12["sleep 12 h"]
+    run -- "error" --> sleep10["sleep 10 min"]
+    sleep12 --> clean
+    sleep10 --> clean
+```
+
+- Names: `--cert-name tcloud` with `--domains` makes Certbot reissue whenever the configured names differ from the
+  lineage, in both directions (a new `DOMAIN`, `FLOWER_DOMAIN` added or removed); otherwise `--keep-until-expiring`
+  renews only within 30 days of expiry.
+- CA: `ACME_SERVER` (default Let's Encrypt production), or the Let's Encrypt staging directory with
+  `CERTBOT_STAGING=1`. When the CA differs from the one in `renewal/tcloud.conf`, the next run forces a new
+  certificate, so switching staging off needs no manual step.
+- Stale lineages (left by older layouts or a manual `certbot` run) are deleted at every run.
+- `DOMAIN`, `FLOWER_DOMAIN`, `CERTBOT_STAGING`, `ACME_SERVER` changes in `.env` take effect on `make up` (Compose
+  recreates the containers whose environment changed; the loop runs at start).
+
+## HTTPS switch-on and reload
+
+`40-nginx-tls.sh` runs in the entrypoint before Nginx starts:
+
+1. no `live/tcloud/fullchain.pem` yet: `https.conf` and `flower.conf` are renamed to `*.conf.off`, Nginx starts with
+   HTTP only (ACME and the redirect work);
+2. a background watcher checks the inode and mtime of `fullchain.pem` and `privkey.pem` every 2 s; on any change it
+   re-enables the `*.conf.off` files and runs `nginx -s reload` (graceful, no dropped connections).
+
+So HTTPS comes up about 2 s after the first issuance, and every renewal or reissue is picked up the same way. Polling
+two `stat` calls is used instead of inotify: it works on any volume driver and needs no extra package. If a reload
+fails (Nginx keeps the old config), the watcher retries on the next change.
+
+## Health
+
+- `proxy`: `wget http://127.0.0.1:8080/healthz` (200, no access log), every 30 s.
+- `certbot`: `openssl x509 -checkend 604800` on the served certificate: unhealthy when there is no certificate after
+  the 15 min start period or it expires within 7 days, which means renewals are failing (`make logs`).

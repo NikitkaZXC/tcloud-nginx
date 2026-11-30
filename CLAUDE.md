@@ -1,20 +1,95 @@
 # CLAUDE.md
 
-Public TLS edge for tcloud: Nginx + Certbot in one Compose project, in front of the `tcloud-frontend` container. Start order: backend, frontend, this repo.
+This file provides guidance to Claude Code when working with code in this repository.
 
-## Structure
+## Project
 
-- `docker-compose.prod.yml`: `proxy` (nginx, container `tcloud-nginx`) and `certbot` (container `tcloud-certbot`); named volumes `letsencrypt`, `acme`; external network `tcloud-edge` (172.31.250.0/24, created by the frontend compose).
-- `docker-compose.flower.yml`: added by the Makefile when `FLOWER_DOMAIN` is set; joins the backend network and mounts the Flower server.
-- `nginx/`: `default.conf.template` (HTTP, ACME, redirect), `https.conf.template` (site), `flower.conf.template`, `snippets/` (http-level limits/TLS, server-level TLS + HSTS).
-- `scripts/certbot.sh`: issue/renew loop; `scripts/nginx-tls.sh`: disables HTTPS servers until the cert exists and reloads nginx when it changes; `scripts/flower-allow.sh`: renders `FLOWER_ALLOW`.
-- `docs/deployment.md` and `docs/deployment.ru.md`: deployment steps.
+Public TLS edge for tcloud (`../tcloud-backend` API, `../tcloud-frontend` web UI): Nginx + Certbot in one image,
+`ghcr.io/nikitkazxc/tcloud-nginx` (`Dockerfile`: `nginx:1.30.8-alpine` + Alpine `certbot`, `openssl`), run by
+`docker-compose.prod.yml` as two containers, `proxy` (`tcloud-nginx`) and `certbot` (`tcloud-certbot`). Start order on a
+server: backend, frontend, this repo. Overview in `README.md` (English) with a Russian copy `README.ru.md`; how it works in
+`docs/` (English only): `architecture.md`, `deployment.md`, `security.md`, index and development/CI/release notes in
+`docs/README.md`. MIT license (`LICENSE`), security policy `SECURITY.md`.
+
+## Commands
+
+```bash
+make up            # pull ghcr.io/nikitkazxc/tcloud-nginx:${NGINX_VERSION:-latest} + up -d (adds docker-compose.flower.yml when FLOWER_DOMAIN is set); never builds
+make update        # same as up (recreates containers whose image or env changed)
+make down          # stop; certificates stay in the tcloud-nginx_certs volume
+make logs          # follow proxy + certbot
+make build-local   # docker build -t ghcr.io/nikitkazxc/tcloud-nginx:local . and run it with NGINX_VERSION=local
+make check         # nginx -t in the running proxy
+make reload        # nginx -s reload in the running proxy
+make test          # build :local, tests/config.sh (nginx -t on rendered templates, dummy cert), tests/acme.sh (Pebble e2e, ~2 min)
+make help          # list the commands
+docker run --rm -v "$PWD:/mnt" -w /mnt koalaman/shellcheck:stable scripts/*.sh tests/*.sh
+docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint
+```
+
+Server needs only `docker-compose.prod.yml`, `docker-compose.flower.yml`, `Makefile`, `.env` (from `.env.example`:
+`DOMAIN`, `ACME_EMAIL`, `CERTBOT_STAGING`, `ACME_SERVER`, `NGINX_VERSION`, `FLOWER_DOMAIN`, `FLOWER_ALLOW`,
+`BACKEND_NETWORK`; table in `docs/deployment.md`).
+
+CI: `.github/workflows/ci.yml` (push to `main` + PRs, concurrency cancels older runs, read-only token): `lint`
+(shellcheck, `docker compose config` with and without the Flower file) and `test` (image build, `tests/config.sh`,
+`tests/acme.sh`). Every action is pinned by full commit SHA with a `# vX.Y.Z` comment; get SHAs with
+`git ls-remote https://github.com/<owner>/<repo> refs/tags/<tag>`, never invent them. Dependabot:
+`.github/dependabot.yml` (monthly docker, docker-compose in `/tests`, github-actions; one group per ecosystem, ≤ 2 open
+PRs). Release: release-please (`.github/workflows/release-please.yml`, `release-please-config.json`,
+`.release-please-manifest.json`, `release-type: simple`, bumps `version.txt` + `CHANGELOG.md`); merging the release PR
+tags `vX.Y.Z` and calls `release.yml` (`workflow_call`; also on a manual `v*.*.*` tag) →
+`ghcr.io/nikitkazxc/tcloud-nginx:{X.Y.Z,X.Y,latest}`.
+
+## Architecture
+
+- `nginx/default.conf.template`: HTTP server on 8080 (ACME webroot `/var/www/certbot`, `/healthz`, 301 to HTTPS).
+  `nginx/https.conf.template`: the site on 8443 for `${DOMAIN}`, one `location /` to `tcloud-frontend:80` (unbuffered,
+  no body limit, 1 h timeouts, `limit_conn perip 100`) plus exact `= /api/auth/signin` and `= /api/auth/refresh` with
+  `limit_req zone=auth`; 429 body in the backend format. `nginx/flower.conf.template`: rendered by
+  `scripts/flower.sh` only when `FLOWER_DOMAIN` is set (lives outside `templates/` so the official envsubst skips it),
+  with `conf.d/flower-allow.inc` from `FLOWER_ALLOW`. `nginx/snippets/http.conf` (zones, TLS protocols/ciphers,
+  resolver 127.0.0.11, slow-client timeouts), `snippets/tls.conf` (`listen 8443 ssl`, `http2`, certificate paths, HSTS).
+- One lineage, `tcloud`: every server uses `/etc/letsencrypt/live/tcloud/`. `scripts/certbot.sh` (`certbot-loop`):
+  deletes other lineages, forces renewal when the CA in `renewal/tcloud.conf` differs from the wanted one
+  (`CERTBOT_STAGING`/`ACME_SERVER`), runs `certbot certonly --webroot --cert-name tcloud --domains DOMAIN[,FLOWER_DOMAIN]
+  --keep-until-expiring` (Certbot reissues by itself when the names differ, both ways); every 12 h, 10 min after an error.
+- `scripts/nginx-tls.sh` (`/docker-entrypoint.d/40-…`): no certificate → `https.conf`/`flower.conf` renamed to
+  `*.conf.off`; a background watcher stats `fullchain.pem`/`privkey.pem` every 2 s and on change re-enables them and
+  `nginx -s reload`.
+- Image runs as `nginx` (uid 101): `user` directive removed, pid in `/tmp`, ports 8080/8443 published as 80/443.
+  Compose: both containers `read_only` with tmpfs (`uid=101`) for written paths, volumes `certs` (ro in proxy) and
+  `acme-challenge` (ro in proxy), healthchecks (`/healthz`; certbot `openssl x509 -checkend 604800`), `certbot` waits
+  for a healthy `proxy`, `restart: unless-stopped`, json-file logs 50 MB × 5.
+- Tests: `tests/config.sh` (read-only container, all templates incl. Flower, `nginx -t`), `tests/acme.sh` +
+  `tests/docker-compose.acme.yml` + `tests/pebble-config.json` (project `tcloud-nginx-test`, network
+  `tcloud-nginx-test`, Pebble `ghcr.io/letsencrypt/pebble`, stub frontend; checks first issuance, HTTPS switch-on,
+  redirect, key mode `600 nginx`, renewal reload, stale lineage removal, domain change and Flower name add/remove;
+  cleans up on exit).
+
+## Cross-repo contract
+
+- `tcloud-frontend` creates network `tcloud-edge` (`172.31.250.0/24`) and runs container `tcloud-frontend` on port 80;
+  this repo joins `tcloud-edge` as external. Change both repos together.
+- Backend network `tcloud_default` is fixed at `172.31.251.0/24` (Flower overlay joins it as `BACKEND_NETWORK`, Flower as
+  `flower:5555`).
+- Backend `FORWARDED_ALLOW_IPS=172.31.251.0/24,172.31.250.0/24`, never `*`. The edge overwrites `X-Forwarded-For` with
+  `$remote_addr` (never appends), keeps `Host` (backend Origin check), owns HSTS (hides the upstream one) and leaves other
+  security headers to the frontend.
+- Path-specific limits belong to the backend (`RateLimitRule`s) and the frontend nginx (1 MB `/api/` body except
+  streaming routes). The edge must not learn upload/download/file paths; only the two stable auth paths.
 
 ## Rules
 
-- Never commit `.env`, certificates or private keys.
-- Contract with the frontend: container `tcloud-frontend` on port 80, network `tcloud-edge` with subnet 172.31.250.0/24. Change it in both repos together.
-- The edge overwrites `X-Forwarded-For` with the client address (never appends), owns HSTS (hides the upstream one), and leaves other security headers to the frontend.
-- Uploads, downloads, archives and thumbnails stay unbuffered, unlimited in body size, with 1 h proxy timeouts and no `limit_req`; keep the regex location in `https.conf.template` in sync with `tcloud-frontend/docker/nginx.conf.template`.
-- Backend `FORWARDED_ALLOW_IPS` = `172.31.251.0/24` (fixed `tcloud_default`) + `172.31.250.0/24`; never `*`.
-- Keep the English and Russian docs aligned. One-line English commit messages with a conventional prefix. Never push.
+- Plan first; important decisions go to the owner as multiple-choice questions.
+- No code comments except a one-line why; explanations go to `docs/`. README stays short (overview, diagram, quick
+  start, commands, links); details in `docs/` (English). Keep `README.md` and `README.ru.md` in sync, and `docs/` and this
+  file current; update a doc diagram in the same commit as the flow it shows.
+- Never commit `.env`, certificates or private keys (`*.pem`, `*.key` are ignored; `tests/pebble.minica.pem` is fetched
+  at test time).
+- Verify a change with `make test`, shellcheck and actionlint (commands above); clean up any containers, volumes and
+  networks you create, never touch other projects' containers.
+- Bump the base image in `Dockerfile` and the test images deliberately; Certbot/OpenSSL versions follow the Alpine base.
+- Commits: one-line English Conventional Commits (`feat:`, `fix:`, `docs:`, `ci:`, `!` for breaking); they drive
+  release-please, so never bump `version.txt` or edit released `CHANGELOG.md` entries by hand. Add files by path;
+  **never push**.

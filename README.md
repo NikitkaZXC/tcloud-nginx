@@ -1,24 +1,61 @@
 # tcloud-nginx
 
-Public TLS edge for tcloud. One Docker Compose project runs Nginx and Certbot: Nginx terminates HTTPS on ports 80/443 and proxies to the `tcloud-frontend` container, whose own Nginx serves the web app and proxies `/api` to the backend. Certbot issues and renews the Let's Encrypt certificate inside a container; nothing is installed on the host.
+[![CI](https://github.com/NikitkaZXC/tcloud-nginx/actions/workflows/ci.yml/badge.svg)](https://github.com/NikitkaZXC/tcloud-nginx/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/NikitkaZXC/tcloud-nginx)](https://github.com/NikitkaZXC/tcloud-nginx/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-```text
-client ──443──▶ tcloud-nginx ──tcloud-edge──▶ tcloud-frontend ──tcloud_default──▶ app:8000
-                certbot (webroot, renew every 12 h)
+**English** | [Русский](README.ru.md)
+
+Public TLS edge for [tcloud](https://github.com/NikitkaZXC/tcloud-backend), a file storage built on top of Telegram
+channels. One image, `ghcr.io/nikitkazxc/tcloud-nginx`, runs as two containers: `proxy` (Nginx, HTTPS on 80/443 in
+front of [tcloud-frontend](https://github.com/NikitkaZXC/tcloud-frontend)) and `certbot` (issues and renews the
+Let's Encrypt certificate). Nothing is installed on the host and nothing is built on the server.
+
+```mermaid
+flowchart LR
+    client["Browser"] -- ":80 ACME, redirect<br/>:443 HTTPS" --> proxy["proxy<br/>tcloud-nginx"]
+    proxy -- "tcloud-edge" --> frontend["tcloud-frontend:80<br/>SPA, /api proxy"]
+    frontend -- "tcloud_default" --> app["app:8000<br/>tcloud-backend"]
+    proxy -. "FLOWER_DOMAIN, allowlist" .-> flower["flower:5555"]
+    certbot["certbot<br/>every 12 h"] -- "http-01 files" --> acme[("acme-challenge")]
+    acme --> proxy
+    certbot -- "lineage tcloud" --> certs[("certs")]
+    certs -- "checked every 2 s:<br/>HTTPS on, reload" --> proxy
+    le["Let's Encrypt"] <--> certbot
 ```
 
 ## Quick start
 
+DNS `A` record of `DOMAIN` points to the server, ports 80 and 443 are open. Start in this order:
+
 ```bash
-cd tcloud-backend && make up      # 1. API, workers, database
-cd tcloud-frontend && make up     # 2. web app, creates the tcloud-edge network
-cd tcloud-nginx && cp .env.example .env && nano .env && make up   # 3. TLS edge
+cd tcloud-backend && make up                                      # 1. API as `app` on tcloud_default
+cd tcloud-frontend && make up                                     # 2. web app, creates tcloud-edge
+cd tcloud-nginx && cp .env.example .env && nano .env && make up   # 3. set DOMAIN, ACME_EMAIL; HTTPS in seconds
 ```
 
-Every step pulls published images, nothing is built on the server; GHCR packages must be public or `docker login ghcr.io` with a `read:packages` token. Backend `.env`: `FORWARDED_ALLOW_IPS=172.31.251.0/24,172.31.250.0/24` (fixed subnets, the default).
+The server needs only `docker-compose.prod.yml`, `docker-compose.flower.yml`, `Makefile` and `.env`.
 
-Commands: `make up`, `make update`, `make down`, `make logs`, `make check`, `make reload`.
+## Commands
 
-Details, settings, client IP, rate limits and Flower: [docs/deployment.md](docs/deployment.md). Russian: [README.ru.md](README.ru.md).
+| Command | What it does |
+|---|---|
+| `make up` | pull the image and start `proxy` and `certbot` |
+| `make update` | same as `up`: recreates the containers whose image changed |
+| `make down` | stop and remove the containers (certificates stay in the volume) |
+| `make logs` | follow the logs |
+| `make build-local` | build `:local` from the `Dockerfile` and run it |
+| `make check` / `make reload` | `nginx -t` / `nginx -s reload` in the running proxy |
+| `make test` | build, `nginx -t` with dummy certificates, ACME end-to-end test against Pebble |
+| `make help` | list the commands |
 
-Do not commit `.env`, certificates or private keys.
+## Documentation
+
+[docs/](docs/README.md): [architecture](docs/architecture.md) · [deployment](docs/deployment.md) ·
+[security](docs/security.md)
+
+```
+nginx/ templates and snippets · scripts/ entrypoint and certbot loop · tests/ nginx -t and Pebble test
+```
+
+[Changelog](CHANGELOG.md) · [Security](SECURITY.md) · [MIT License](LICENSE)

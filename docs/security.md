@@ -1,0 +1,66 @@
+# Security
+
+## TLS
+
+- TLS 1.2 and 1.3 only, ECDHE with AES-GCM or ChaCha20-Poly1305 (`nginx/snippets/http.conf`), server cipher preference
+  off (clients pick, all offered suites are strong), shared session cache 10 MB for 1 day, session tickets off.
+- HTTP/2 on 443. Port 80 serves only ACME challenges, `/healthz` and a `301` to HTTPS.
+- Upstream names are resolved by Docker DNS only (`resolver 127.0.0.11`), `server_tokens off`.
+
+## HSTS
+
+`Strict-Transport-Security: max-age=31536000` on every HTTPS response (`always`), no `includeSubDomains`, no preload,
+so other subdomains are not forced onto HTTPS. The edge owns HSTS: the frontend's own header is hidden
+(`proxy_hide_header`) so it is sent once. Every other security header (CSP, Permissions-Policy, COOP, nosniff) comes
+from the frontend Nginx.
+
+## Rate limits: edge vs backend
+
+The backend limits by IP and by user in Redis with JSON `429 rate_limited` and `Retry-After`
+([tcloud-backend security.md](https://github.com/NikitkaZXC/tcloud-backend/blob/main/docs/security.md#rate-limiting)):
+sign-in per IP and per login plus account lockout, refresh per IP, uploads, archives, file reads and every other
+signed-in endpoint per user. The frontend Nginx caps JSON bodies at 1 MB except the streaming endpoints. So the edge
+does not repeat path-specific rules and does not need to know file, upload or download paths.
+
+| Layer | What it limits |
+|---|---|
+| edge | per IP: 100 concurrent connections/streams (`limit_conn`); slow clients: `client_header_timeout 15s`, `client_body_timeout 60s`, `send_timeout 60s` (between reads/writes, so moving transfers are not cut); no body limit, no buffering, 1 h proxy timeouts for every path |
+| edge | `POST /api/auth/signin` and `/api/auth/refresh` (exact locations): 30/min per IP, burst 20, so brute force stays bounded even when the backend fails open (Redis down) |
+| frontend nginx | `client_max_body_size 1m` on `/api/` except uploads, sessions and storage photos |
+| backend | everything else: `SIGNIN_IP`, `SIGNIN_LOGIN`, `REFRESH_IP`, `UPLOAD_USER`, `FILE_READ_USER`, `API_USER`, ... and the body limit middleware |
+
+The edge auth limit is looser than the backend's (`SIGNIN_IP` 20/min, `REFRESH_IP` 60/min, the edge burst covers the
+difference) so normal clients see the backend's `429`. When the edge answers itself, it uses the backend format: `429`,
+`Retry-After: 60`, `{"error":{"code":"rate_limited","message":"Too many requests","retry_after":60}}`, which the
+frontend handles like any other rate limit.
+
+## Client IP
+
+The edge replaces `X-Forwarded-For` with the TCP peer address (`$remote_addr`), never appends, so a client cannot
+inject an address. The frontend Nginx appends the edge address (in `172.31.250.0/24`), the API sees the frontend as the
+peer (in `172.31.251.0/24`). uvicorn walks the header from the right, skipping trusted hops, so the backend `.env` must
+trust both fixed subnets:
+
+```text
+FORWARDED_ALLOW_IPS=172.31.251.0/24,172.31.250.0/24
+```
+
+`172.31.251.0/24` is `tcloud_default` (backend compose), `172.31.250.0/24` is `tcloud-edge` (frontend compose). This is
+the backend default. Never `*`: any client could then pick its IP and dodge the IP limits. Without it every client
+shares one IP in the backend limits.
+
+## Containers, keys, files
+
+- Both containers run as `nginx` (uid 101), not root: Nginx listens on 8080/8443 (published as 80/443), Certbot uses
+  its default directories owned by that user. Root filesystems are read-only, writable paths are tmpfs.
+- The proxy mounts the certificate and webroot volumes read-only; only certbot writes them.
+- Certbot writes private keys with mode `600` owned by uid 101 (checked by the Pebble test); no other user in either
+  container can read them. Keys never leave the `tcloud-nginx_certs` volume; `.env`, `*.pem` and `*.key` are
+  git-ignored.
+- Certbot has no published ports and only the default network; it cannot reach the frontend or the backend.
+
+## Flower allowlist
+
+Flower is served only when `FLOWER_DOMAIN` is set. `FLOWER_ALLOW` (comma-separated IPs/CIDRs) becomes `allow ...;`
+lines followed by `deny all;`, so an empty list denies everyone. Matching uses the TCP peer address, not headers.
+Flower's own basic auth (`FLOWER_USER`/`FLOWER_PASSWORD`) stays on top.

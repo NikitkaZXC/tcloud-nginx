@@ -1,79 +1,93 @@
-# Production deployment
+# Deployment
 
-Everything runs in Docker; the host needs only Docker with the Compose plugin and `make`. Keep the three repositories side by side, for example in `/opt/tcloud/`.
+Everything runs in Docker; the host needs Docker with the Compose plugin (Engine 25+ for `start_interval`) and `make`.
+Nothing is built on the server: `make up` pulls `ghcr.io/nikitkazxc/tcloud-nginx:${NGINX_VERSION:-latest}`.
 
-## Before you start
+## Server checklist
 
-1. DNS: an `A` record for `DOMAIN` (and for `FLOWER_DOMAIN` if used) pointing to the server. Add `AAAA` only when IPv6 works on the server.
-2. Firewall: open TCP `80` and `443`; nothing else on the host may listen on them.
-3. Backend `.env` (`tcloud-backend/.env`, from `make env`): keep `FORWARDED_ALLOW_IPS=172.31.251.0/24,172.31.250.0/24` (see [Client IP](#client-ip)).
-4. Images: the backend and frontend `make up` pull from GHCR and never build on the server. The GHCR packages must be public, otherwise run `docker login ghcr.io` once with a GitHub token that has `read:packages`.
-
-## Start in three steps
+1. DNS: an `A` record for `DOMAIN` (and `FLOWER_DOMAIN` if used) pointing to the server. Add `AAAA` only when IPv6
+   works on the server.
+2. Firewall: TCP `80` and `443` open; nothing else on the host listens on them.
+3. `tcloud-backend` is up (`make up`), its `.env` keeps `FORWARDED_ALLOW_IPS=172.31.251.0/24,172.31.250.0/24`
+   (security.md, "Client IP").
+4. `tcloud-frontend` is up (`make up`): it creates the `tcloud-edge` network this compose joins.
+5. The GHCR packages are public, or the server ran `docker login ghcr.io` with a token that has `read:packages`.
+6. In a directory of its own (for example `/opt/tcloud/tcloud-nginx`) the server has `docker-compose.prod.yml`,
+   `docker-compose.flower.yml`, `Makefile` and `.env` (from `.env.example`). A clone of the repository works too.
 
 ```bash
-cd /opt/tcloud/tcloud-backend && make up
-cd /opt/tcloud/tcloud-frontend && make up
-cd /opt/tcloud/tcloud-nginx
-cp .env.example .env
-nano .env
+cp .env.example .env && nano .env
 make up
+make logs    # "Successfully received certificate", then the proxy reloads within 2 s
 ```
 
-`.env`:
+On the first start there is no certificate: the proxy serves HTTP only (ACME challenges and the redirect), certbot
+obtains the certificate through the shared webroot, and HTTPS is switched on about 2 s later. A failed attempt is
+retried every 10 minutes.
 
-| Variable | Meaning |
-|---|---|
-| `DOMAIN` | Public site hostname. |
-| `ACME_EMAIL` | Let's Encrypt account email. |
-| `CERTBOT_STAGING` | `1` uses the Let's Encrypt staging CA (untrusted certificate, for testing); `0` for production. |
-| `FLOWER_DOMAIN` | Optional Flower hostname; empty disables Flower. |
-| `FLOWER_ALLOW` | Comma-separated IPs/CIDRs allowed to open Flower, e.g. `203.0.113.10/32,198.51.100.0/24`. |
-| `BACKEND_NETWORK` | Backend Docker network for Flower, default `tcloud_default`. |
+## `.env`
 
-On the first start there is no certificate yet: Nginx serves HTTP (ACME challenges and a redirect to HTTPS) and keeps HTTPS off. The `certbot` container obtains the certificate through the shared webroot a few seconds later; within a minute Nginx enables HTTPS and reloads by itself. Watch it with `make logs`. A failed attempt is retried every 10 minutes.
+| Variable | Default | Meaning |
+|---|---|---|
+| `DOMAIN` | required | public site hostname |
+| `ACME_EMAIL` | required | ACME account email (expiry notices) |
+| `CERTBOT_STAGING` | `0` | `1` = Let's Encrypt staging CA (untrusted certificate, generous rate limits) |
+| `ACME_SERVER` | Let's Encrypt production | another ACME directory URL (other CA, Pebble in tests); ignored when `CERTBOT_STAGING=1` |
+| `NGINX_VERSION` | `latest` | image tag: `X.Y.Z`, `X.Y`, `latest`, `local` (`make build-local`) |
+| `FLOWER_DOMAIN` | empty | Flower hostname; empty disables Flower and drops the name from the certificate |
+| `FLOWER_ALLOW` | empty | comma-separated IPs/CIDRs allowed to open Flower; required with `FLOWER_DOMAIN` |
+| `BACKEND_NETWORK` | `tcloud_default` | backend network the proxy joins for Flower |
 
-To test first, set `CERTBOT_STAGING=1`. To switch to a real certificate afterwards, drop the staging one: `make down`, `docker volume rm tcloud-nginx_letsencrypt`, set `CERTBOT_STAGING=0`, `make up`.
+## Versions and updates
 
-## Renewal
+- `make up` / `make update`: `pull` + `up -d`; Compose recreates only the containers whose image or environment
+  changed. Certificates are in the `tcloud-nginx_certs` volume and survive any recreate.
+- Pin a release with `NGINX_VERSION=X.Y.Z` (or `X.Y` for patches only) in `.env`; roll back the same way.
+- `make build-local` builds `ghcr.io/nikitkazxc/tcloud-nginx:local` from the sources and runs it with
+  `NGINX_VERSION=local`, for a server without registry access or to try a change.
+- Releases come from release-please (docs/README.md, "Development"): each one is an image `X.Y.Z`, `X.Y`, `latest`.
+- Backend and frontend versions are pinned in their own repositories (`TCLOUD_VERSION`, `FRONTEND_VERSION`).
 
-`certbot` runs `certbot certonly --keep-until-expiring` every 12 hours, which renews the certificate when fewer than 30 days remain. Nginx checks the certificate every minute and reloads when it changes. Certificates live in the `tcloud-nginx_letsencrypt` volume; back it up if you want to avoid re-issuing, it contains the private key. Let's Encrypt no longer runs OCSP, so OCSP stapling is not configured.
+## Staging first
 
-## Commands
+Set `CERTBOT_STAGING=1`, `make up`, check `make logs` and `https://DOMAIN` (the browser warns: the staging CA is not
+trusted). Then set `CERTBOT_STAGING=0` and `make up`: certbot sees that the lineage came from another CA and replaces
+it at once; the proxy reloads by itself.
 
-```bash
-make up       # pull images and start
-make update   # pull images and recreate containers (also applies config changes)
-make down
-make logs
-make check    # nginx -t
-make reload   # nginx -s reload
-```
+## Changing the domain or Flower
 
-Release versions: the frontend version is set in the frontend repository (`tcloud-frontend`), the backend version with `TCLOUD_VERSION=X.Y.Z` in `tcloud-backend/.env` (default `latest`). This repository pins `nginx:1.30.8-alpine` and `certbot/certbot:v5.10.0`.
-
-## What the edge does
-
-- TLS 1.2/1.3 with modern ECDHE AEAD ciphers, HTTP/2, shared session cache, no session tickets.
-- `Strict-Transport-Security: max-age=31536000` (no `includeSubDomains`, no preload). The edge hides the frontend's HSTS header so it is sent once; all other security headers come from the frontend's Nginx.
-- Rate limits per client IP, answered with `429 {"detail":"Too many requests"}`:
-  - `POST /api/auth/signin` and `/api/auth/refresh`: 10 per minute, burst 10;
-  - other `/api/`: 20 per second, burst 200;
-  - uploads (`/api/uploads`, `/api/uploads/sessions/{id}`), downloads and thumbnails (`/api/files/{id}/download|thumb`), archives (`/api/tasks/{id}/archive`) and storage photos: no request rate limit;
-  - at most 100 concurrent connections/streams per IP.
-- No body size limit, no request or response buffering, 1 h proxy timeouts. Slow clients are cut by `client_header_timeout 15s`, `client_body_timeout 60s` and `send_timeout 60s`; the last two apply between reads/writes, so long transfers that keep moving are not affected.
-- `Host` and `X-Forwarded-Proto` are passed on; `X-Forwarded-For` is replaced with the client address, so a client cannot inject a fake IP.
-
-## Client IP
-
-The chain is edge Nginx → `tcloud-frontend` Nginx → `app`. The edge sends `X-Forwarded-For: <client>`, the frontend appends the edge address (in `172.31.250.0/24`, the `tcloud-edge` network), and the app sees the frontend as the peer on the backend network. uvicorn walks `X-Forwarded-For` from the right and skips trusted addresses, so it must trust both networks. In `tcloud-backend/.env`:
-
-```text
-FORWARDED_ALLOW_IPS=172.31.251.0/24,172.31.250.0/24
-```
-
-Both subnets are fixed: `172.31.251.0/24` is the backend network `tcloud_default`, `172.31.250.0/24` is `tcloud-edge`. This is the default in the backend `.env.exemple` and compose. Never use `*`.
+Edit `DOMAIN`, `FLOWER_DOMAIN` (or `FLOWER_ALLOW`) in `.env`, update DNS first, then `make up`. Both containers are
+recreated with the new names; certbot reissues the `tcloud` lineage for exactly the configured names (adding or
+dropping `FLOWER_DOMAIN` included) and the proxy switches to it within 2 s. The edge serves the previous certificate
+until then, so the new name shows a certificate warning for those few seconds.
 
 ## Flower
 
-Set `FLOWER_DOMAIN` and `FLOWER_ALLOW` in `.env` and run `make update`. The Makefile then adds `docker-compose.flower.yml`: the proxy joins the backend network and serves `https://FLOWER_DOMAIN`, proxying to `flower:5555` with WebSocket headers; requests from addresses outside `FLOWER_ALLOW` get 403, the rest still need Flower's own login (`FLOWER_USER`/`FLOWER_PASSWORD` in the backend). Certbot adds `FLOWER_DOMAIN` to the same certificate. Run plain `docker compose` commands with both `-f` files, or use the Makefile.
+Set `FLOWER_DOMAIN` and `FLOWER_ALLOW` and run `make up`. The Makefile adds `docker-compose.flower.yml`: the proxy
+joins the backend network and serves `https://FLOWER_DOMAIN`, proxying to `flower:5555` with WebSocket headers.
+Addresses outside `FLOWER_ALLOW` get `403`; the rest still need Flower's own login (`FLOWER_USER`/`FLOWER_PASSWORD` in
+the backend). Plain `docker compose` commands need both `-f` files; the Makefile adds them.
+
+## Upgrading from the bind-mount layout
+
+The previous layout (`nginx:1.30.8-alpine` and `certbot/certbot` with mounted configs, volumes `letsencrypt`/`acme`,
+lineage named after `DOMAIN`, root-owned files) is replaced. Copy the new compose files and Makefile, then `make up`:
+the new volumes `certs` and `acme-challenge` start empty, so the certificate is issued again (one issuance, seconds).
+Then remove the old volumes: `docker volume rm tcloud-nginx_letsencrypt tcloud-nginx_acme`.
+
+## Troubleshooting
+
+| Symptom | Check |
+|---|---|
+| `network tcloud-edge declared as external, but could not be found` | start `tcloud-frontend` first |
+| certbot: `Timeout during connect` / `Connection refused` | DNS of every name points here, port 80 is open, nothing else holds port 80; `curl http://DOMAIN/healthz` from outside |
+| certbot: `too many certificates` / rate limited | use `CERTBOT_STAGING=1` while testing; wait for the Let's Encrypt window |
+| HTTPS does not come up | `make logs`: certbot never succeeded (the proxy keeps HTTPS off without a certificate); `docker exec tcloud-nginx ls /etc/nginx/conf.d` shows `*.conf.off` until then |
+| `502` on the site | `tcloud-frontend` is down or not on `tcloud-edge` (`docker network inspect tcloud-edge`) |
+| `403` on Flower | your IP is not in `FLOWER_ALLOW` |
+| every user shares one IP in backend limits | backend `FORWARDED_ALLOW_IPS` (security.md) |
+| config change not applied | `make check` (`nginx -t`), `make reload`; image changes need `make update` |
+| `certbot` unhealthy | no certificate after 15 min or it expires within 7 days: renewals fail, see `make logs` |
+
+Certificates and the ACME account key live in the `tcloud-nginx_certs` volume; back it up only if you want to avoid a
+re-issue (it contains private keys). Let's Encrypt no longer runs OCSP, so stapling is not configured.

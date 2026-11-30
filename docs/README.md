@@ -1,4 +1,39 @@
-# Documentation
+# tcloud-nginx documentation
 
-- [Production deployment](deployment.md)
-- [Развёртывание на русском](deployment.ru.md)
+Start at [README.md](../README.md) (overview, diagram, quick start, commands). This folder explains how the edge works
+and how to run it.
+
+| File | Topic |
+|---|---|
+| [architecture.md](architecture.md) | the image, containers, networks, request path, certificate lifecycle, HTTPS switch-on |
+| [deployment.md](deployment.md) | server checklist, `.env`, versions and updates, staging, changing the domain, Flower, troubleshooting |
+| [security.md](security.md) | TLS, HSTS, edge vs backend rate limits, client IP, non-root containers, keys, Flower allowlist |
+
+## Development
+
+- `make test` builds `ghcr.io/nikitkazxc/tcloud-nginx:local`, runs `tests/config.sh` (renders every template with
+  `DOMAIN`, `FLOWER_DOMAIN`, `FLOWER_ALLOW` and a self-signed certificate, then `nginx -t` inside the image, read-only
+  like in production) and `tests/acme.sh` (the ACME end-to-end test below). Needs only Docker.
+- `tests/acme.sh` runs the production compose with `tests/docker-compose.acme.yml` (project `tcloud-nginx-test`, own
+  network, no host ports) against [Pebble](https://github.com/letsencrypt/pebble), the Let's Encrypt test CA, with a
+  stub `tcloud-frontend`. It proves: HTTPS is off before the certificate exists; first issuance over http-01 through the
+  shared webroot; HTTPS switch-on and proxying to the frontend; HTTP redirects to HTTPS; the private key is `600` and
+  owned by `nginx`; a forced renewal is served without a restart; a stale lineage is deleted; changing `DOMAIN` and
+  adding then removing `FLOWER_DOMAIN` reissue the certificate with exactly the configured names. It removes its
+  containers, volumes and network on exit.
+- CI (`.github/workflows/ci.yml`) on push to `main` and on pull requests (a new run cancels the previous one): `lint`
+  (shellcheck of `scripts/` and `tests/`, `docker compose config` with and without the Flower file) and `test`
+  (image build, `tests/config.sh`, `tests/acme.sh`). Locally: `docker run --rm -v "$PWD:/mnt" -w /mnt
+  koalaman/shellcheck:stable scripts/*.sh tests/*.sh` and `docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint`.
+- Every action is pinned by full commit SHA with the version in a comment (`@<sha> # vX.Y.Z`); Dependabot keeps both
+  current. Look up a SHA with `git ls-remote https://github.com/<owner>/<repo> refs/tags/<tag>`.
+- Release (`.github/workflows/release-please.yml`, release-please, `release-type: simple`): every push to `main`
+  updates a release PR built from Conventional Commits (`feat:` = minor, `fix:` = patch, `!` = major) that bumps
+  `version.txt`, `.release-please-manifest.json` and `CHANGELOG.md`. Merging it tags `vX.Y.Z`, creates the GitHub
+  release and calls `.github/workflows/release.yml` in the same run, which builds the `Dockerfile` and pushes
+  `ghcr.io/nikitkazxc/tcloud-nginx:{X.Y.Z,X.Y,latest}` with OCI labels. `release.yml` also runs on a pushed `v*.*.*`
+  tag (a tag made by `GITHUB_TOKEN` triggers nothing, hence the call). Never bump the version or edit released
+  `CHANGELOG.md` entries by hand.
+- Dependabot (`.github/dependabot.yml`) updates the `Dockerfile` base image, compose images (Pebble, the test stub) and
+  GitHub Actions once a month, each ecosystem in one grouped PR, `open-pull-requests-limit: 2`. Certbot and OpenSSL come
+  from the Alpine packages of the base image, so a base bump updates them too.
