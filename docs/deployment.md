@@ -6,7 +6,8 @@ Everything runs in Docker; the host needs only Docker with the Compose plugin an
 
 1. DNS: an `A` record for `DOMAIN` (and for `FLOWER_DOMAIN` if used) pointing to the server. Add `AAAA` only when IPv6 works on the server.
 2. Firewall: open TCP `80` and `443`; nothing else on the host may listen on them.
-3. Backend `.env` (`tcloud-backend/.env`): set `FORWARDED_ALLOW_IPS` (see [Client IP](#client-ip)).
+3. Backend `.env` (`tcloud-backend/.env`, from `make env`): keep `FORWARDED_ALLOW_IPS=172.31.251.0/24,172.31.250.0/24` (see [Client IP](#client-ip)).
+4. Images: the backend and frontend `make up` pull from GHCR and never build on the server. The GHCR packages must be public, otherwise run `docker login ghcr.io` once with a GitHub token that has `read:packages`.
 
 ## Start in three steps
 
@@ -49,7 +50,7 @@ make check    # nginx -t
 make reload   # nginx -s reload
 ```
 
-Release versions: the frontend version is set in the frontend repository (`tcloud-frontend`), the backend version with `TCLOUD_IMAGE=ghcr.io/nikitkazxc/tcloud-backend:X.Y.Z` in `tcloud-backend/.env`. This repository pins `nginx:1.30.8-alpine` and `certbot/certbot:v5.10.0`.
+Release versions: the frontend version is set in the frontend repository (`tcloud-frontend`), the backend version with `TCLOUD_VERSION=X.Y.Z` in `tcloud-backend/.env` (default `latest`). This repository pins `nginx:1.30.8-alpine` and `certbot/certbot:v5.10.0`.
 
 ## What the edge does
 
@@ -68,10 +69,10 @@ Release versions: the frontend version is set in the frontend repository (`tclou
 The chain is edge Nginx → `tcloud-frontend` Nginx → `app`. The edge sends `X-Forwarded-For: <client>`, the frontend appends the edge address (in `172.31.250.0/24`, the `tcloud-edge` network), and the app sees the frontend as the peer on the backend network. uvicorn walks `X-Forwarded-For` from the right and skips trusted addresses, so it must trust both networks. In `tcloud-backend/.env`:
 
 ```text
-FORWARDED_ALLOW_IPS=<tcloud_default subnet>,172.31.250.0/24
+FORWARDED_ALLOW_IPS=172.31.251.0/24,172.31.250.0/24
 ```
 
-Find the backend subnet with `docker network inspect tcloud_default --format '{{(index .IPAM.Config 0).Subnet}}'`, then `make up` in the backend. Never use `*`. If the backend network gets a fixed subnet, use that one.
+Both subnets are fixed: `172.31.251.0/24` is the backend network `tcloud_default`, `172.31.250.0/24` is `tcloud-edge`. This is the default in the backend `.env.exemple` and compose. Never use `*`.
 
 ## Flower
 

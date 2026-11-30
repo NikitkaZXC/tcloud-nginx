@@ -6,7 +6,8 @@
 
 1. DNS: запись `A` для `DOMAIN` (и для `FLOWER_DOMAIN`, если используется) на адрес сервера. `AAAA` добавляй только если на сервере работает IPv6.
 2. Firewall: открой TCP `80` и `443`; другие сервисы на хосте не должны их занимать.
-3. `.env` бэкенда (`tcloud-backend/.env`): задай `FORWARDED_ALLOW_IPS` (см. [IP клиента](#ip-клиента)).
+3. `.env` бэкенда (`tcloud-backend/.env`, из `make env`): оставь `FORWARDED_ALLOW_IPS=172.31.251.0/24,172.31.250.0/24` (см. [IP клиента](#ip-клиента)).
+4. Образы: `make up` бэкенда и фронтенда скачивают их из GHCR и ничего не собирают на сервере. Пакеты GHCR должны быть публичными, иначе один раз выполни `docker login ghcr.io` с токеном GitHub с правом `read:packages`.
 
 ## Запуск в три шага
 
@@ -49,7 +50,7 @@ make check    # nginx -t
 make reload   # nginx -s reload
 ```
 
-Версии релизов: версия фронтенда задаётся в репозитории `tcloud-frontend`, версия бэкенда — `TCLOUD_IMAGE=ghcr.io/nikitkazxc/tcloud-backend:X.Y.Z` в `tcloud-backend/.env`. Здесь закреплены `nginx:1.30.8-alpine` и `certbot/certbot:v5.10.0`.
+Версии релизов: версия фронтенда задаётся в репозитории `tcloud-frontend`, версия бэкенда — `TCLOUD_VERSION=X.Y.Z` в `tcloud-backend/.env` (по умолчанию `latest`). Здесь закреплены `nginx:1.30.8-alpine` и `certbot/certbot:v5.10.0`.
 
 ## Что делает внешний прокси
 
@@ -68,10 +69,10 @@ make reload   # nginx -s reload
 Цепочка: внешний Nginx → Nginx `tcloud-frontend` → `app`. Внешний прокси отправляет `X-Forwarded-For: <клиент>`, фронтенд добавляет адрес прокси (из `172.31.250.0/24`, сеть `tcloud-edge`), а app видит фронтенд как отправителя в сети бэкенда. uvicorn читает `X-Forwarded-For` справа и пропускает доверенные адреса, поэтому доверять нужно обеим сетям. В `tcloud-backend/.env`:
 
 ```text
-FORWARDED_ALLOW_IPS=<подсеть tcloud_default>,172.31.250.0/24
+FORWARDED_ALLOW_IPS=172.31.251.0/24,172.31.250.0/24
 ```
 
-Подсеть бэкенда: `docker network inspect tcloud_default --format '{{(index .IPAM.Config 0).Subnet}}'`, затем `make up` в бэкенде. Никогда не используй `*`. Если у сети бэкенда появится фиксированная подсеть, укажи её.
+Обе подсети фиксированы: `172.31.251.0/24` — сеть бэкенда `tcloud_default`, `172.31.250.0/24` — `tcloud-edge`. Это значение по умолчанию в `.env.exemple` и compose бэкенда. Никогда не используй `*`.
 
 ## Flower
 

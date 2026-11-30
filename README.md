@@ -15,6 +15,8 @@ cd tcloud-frontend && make up     # 2. web app, creates the tcloud-edge network
 cd tcloud-nginx && cp .env.example .env && nano .env && make up   # 3. TLS edge
 ```
 
+Every step pulls published images, nothing is built on the server; GHCR packages must be public or `docker login ghcr.io` with a `read:packages` token. Backend `.env`: `FORWARDED_ALLOW_IPS=172.31.251.0/24,172.31.250.0/24` (fixed subnets, the default).
+
 Commands: `make up`, `make update`, `make down`, `make logs`, `make check`, `make reload`.
 
 Details, settings, client IP, rate limits and Flower: [docs/deployment.md](docs/deployment.md). Russian: [README.ru.md](README.ru.md).

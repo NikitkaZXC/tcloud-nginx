@@ -16,5 +16,5 @@ Public TLS edge for tcloud: Nginx + Certbot in one Compose project, in front of 
 - Contract with the frontend: container `tcloud-frontend` on port 80, network `tcloud-edge` with subnet 172.31.250.0/24. Change it in both repos together.
 - The edge overwrites `X-Forwarded-For` with the client address (never appends), owns HSTS (hides the upstream one), and leaves other security headers to the frontend.
 - Uploads, downloads, archives and thumbnails stay unbuffered, unlimited in body size, with 1 h proxy timeouts and no `limit_req`; keep the regex location in `https.conf.template` in sync with `tcloud-frontend/docker/nginx.conf.template`.
-- Backend `FORWARDED_ALLOW_IPS` = backend network subnet + `172.31.250.0/24`; never `*`.
+- Backend `FORWARDED_ALLOW_IPS` = `172.31.251.0/24` (fixed `tcloud_default`) + `172.31.250.0/24`; never `*`.
 - Keep the English and Russian docs aligned. One-line English commit messages with a conventional prefix. Never push.

@@ -15,6 +15,8 @@ cd tcloud-frontend && make up     # 2. веб-приложение, создаё
 cd tcloud-nginx && cp .env.example .env && nano .env && make up   # 3. TLS-прокси
 ```
 
+Каждый шаг скачивает готовые образы, на сервере ничего не собирается; пакеты GHCR должны быть публичными, иначе `docker login ghcr.io` с токеном `read:packages`. `.env` бэкенда: `FORWARDED_ALLOW_IPS=172.31.251.0/24,172.31.250.0/24` (фиксированные подсети, значение по умолчанию).
+
 Команды: `make up`, `make update`, `make down`, `make logs`, `make check`, `make reload`.
 
 Подробности, настройки, IP клиента, лимиты запросов и Flower: [docs/deployment.ru.md](docs/deployment.ru.md). English: [README.md](README.md).
