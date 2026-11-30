@@ -1,9 +1,22 @@
 # tcloud-nginx
 
-Production deployment layer for the sibling `tcloud-backend` and `tcloud-frontend` repositories. It builds the frontend from `../tcloud-frontend` and runs an edge Nginx container for TLS in front of the frontend's own Nginx.
+Public TLS edge for tcloud. One Docker Compose project runs Nginx and Certbot: Nginx terminates HTTPS on ports 80/443 and proxies to the `tcloud-frontend` container, whose own Nginx serves the web app and proxies `/api` to the backend. Certbot issues and renews the Let's Encrypt certificate inside a container; nothing is installed on the host.
 
-The edge proxy preserves the request host and forwarded client information, allows streaming uploads, and serves ACME HTTP-01 challenges. The backend API, database, broker, cache, and workers remain on the backend Docker network.
+```text
+client ──443──▶ tcloud-nginx ──tcloud-edge──▶ tcloud-frontend ──tcloud_default──▶ app:8000
+                certbot (webroot, renew every 12 h)
+```
 
-Start with [the deployment guide](docs/deployment.md). Russian instructions are in [README.ru.md](README.ru.md) and [docs/deployment.ru.md](docs/deployment.ru.md).
+## Quick start
 
-Do not commit `.env`, certificates, private keys, or application data.
+```bash
+cd tcloud-backend && make up      # 1. API, workers, database
+cd tcloud-frontend && make up     # 2. web app, creates the tcloud-edge network
+cd tcloud-nginx && cp .env.example .env && nano .env && make up   # 3. TLS edge
+```
+
+Commands: `make up`, `make update`, `make down`, `make logs`, `make check`, `make reload`.
+
+Details, settings, client IP, rate limits and Flower: [docs/deployment.md](docs/deployment.md). Russian: [README.ru.md](README.ru.md).
+
+Do not commit `.env`, certificates or private keys.
