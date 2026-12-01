@@ -11,6 +11,14 @@ server: backend, frontend, this repo. Overview in `README.md` (English) with a R
 `docs/` (English only): `architecture.md`, `deployment.md`, `security.md`, index and development/CI/release notes in
 `docs/README.md`. MIT license (`LICENSE`), security policy `SECURITY.md`.
 
+## Navigation
+
+- `graphify-out/` is a local, uncommitted code graph (gitignored). Before writing any code: if
+  `graphify-out/graph.json` is missing, build it first (`graphify extract . --code-only && graphify cluster-only .
+  --no-label`), only then orient via `graphify-out/GRAPH_REPORT.md`, `graphify query "<question>"`,
+  `graphify explain "<Node>"`, `graphify path "A" "B"` (run in the repo root), then grep/Read.
+- After code changes refresh it locally with `graphify update .` (`--force` after deletions). Never commit `graphify-out/`.
+
 ## Commands
 
 ```bash

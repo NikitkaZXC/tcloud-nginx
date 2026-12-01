@@ -5,3 +5,4 @@
 *.key
 .DS_Store
 tests/pebble.minica.pem
+graphify-out/
