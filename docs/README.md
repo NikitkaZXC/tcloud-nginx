@@ -20,7 +20,10 @@ and how to run it.
   shared webroot; HTTPS switch-on and proxying to the frontend; HTTP redirects to HTTPS; the private key is `600` and
   owned by `nginx`; a forced renewal is served without a restart; a stale lineage is deleted; changing `DOMAIN` and
   adding then removing `FLOWER_DOMAIN` reissue the certificate with exactly the configured names. It removes its
-  containers, volumes and network on exit.
+  containers, volumes and network on exit. Each wait polls a concrete condition with a timeout: Pebble answering its
+  directory before Certbot starts (otherwise Certbot fails and `certbot-loop` sleeps 10 min), and after the renewal a
+  served serial different from the first one. The renewal runs with `--no-random-sleep-on-renew`, because `certbot
+  renew` without a TTY sleeps a random 1–480 s first.
 - CI (`.github/workflows/ci.yml`) on push to `main` and on pull requests (a new run cancels the previous one): `lint`
   (shellcheck of `scripts/` and `tests/`, `docker compose config` with and without the Flower file) and `test`
   (image build, `tests/config.sh`, `tests/acme.sh`). Locally: `docker run --rm -v "$PWD:/mnt" -w /mnt

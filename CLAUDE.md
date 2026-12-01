@@ -21,7 +21,7 @@ make logs          # follow proxy + certbot
 make build-local   # docker build -t ghcr.io/nikitkazxc/tcloud-nginx:local . and run it with NGINX_VERSION=local
 make check         # nginx -t in the running proxy
 make reload        # nginx -s reload in the running proxy
-make test          # build :local, tests/config.sh (nginx -t on rendered templates, dummy cert), tests/acme.sh (Pebble e2e, ~2 min)
+make test          # build :local, tests/config.sh (nginx -t on rendered templates, dummy cert), tests/acme.sh (Pebble e2e, ~40 s)
 make help          # list the commands
 docker run --rm -v "$PWD:/mnt" -w /mnt koalaman/shellcheck:stable scripts/*.sh tests/*.sh
 docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint
