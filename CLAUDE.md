@@ -42,9 +42,8 @@ Server needs only `docker-compose.prod.yml`, `docker-compose.flower.yml`, `Makef
 CI: `.github/workflows/ci.yml` (push to `main` + PRs, concurrency cancels older runs, read-only token): `lint`
 (shellcheck, `docker compose config` with and without the Flower file) and `test` (image build, `tests/config.sh`,
 `tests/acme.sh`). Every action is pinned by full commit SHA with a `# vX.Y.Z` comment; get SHAs with
-`git ls-remote https://github.com/<owner>/<repo> refs/tags/<tag>`, never invent them. Dependabot:
-`.github/dependabot.yml` (monthly docker, docker-compose in `/tests`, github-actions; one group per ecosystem, ≤ 2 open
-PRs). Release: release-please (`.github/workflows/release-please.yml`, `release-please-config.json`,
+`git ls-remote https://github.com/<owner>/<repo> refs/tags/<tag>`, never invent them.
+Release: release-please (`.github/workflows/release-please.yml`, `release-please-config.json`,
 `.release-please-manifest.json`, `release-type: simple`, bumps `version.txt` + `CHANGELOG.md`); merging the release PR
 tags `vX.Y.Z` and calls `release.yml` (`workflow_call`; also on a manual `v*.*.*` tag) →
 `ghcr.io/nikitkazxc/tcloud-nginx:{X.Y.Z,X.Y,latest}`.

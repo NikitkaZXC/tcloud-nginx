@@ -28,8 +28,8 @@ and how to run it.
   (shellcheck of `scripts/` and `tests/`, `docker compose config` with and without the Flower file) and `test`
   (image build, `tests/config.sh`, `tests/acme.sh`). Locally: `docker run --rm -v "$PWD:/mnt" -w /mnt
   koalaman/shellcheck:stable scripts/*.sh tests/*.sh` and `docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint`.
-- Every action is pinned by full commit SHA with the version in a comment (`@<sha> # vX.Y.Z`); Dependabot keeps both
-  current. Look up a SHA with `git ls-remote https://github.com/<owner>/<repo> refs/tags/<tag>`.
+- Every action is pinned by full commit SHA with the version in a comment (`@<sha> # vX.Y.Z`); update both
+  together. Look up a SHA with `git ls-remote https://github.com/<owner>/<repo> refs/tags/<tag>`.
 - Release (`.github/workflows/release-please.yml`, release-please, `release-type: simple`): every push to `main`
   updates a release PR built from Conventional Commits (every release bumps only the patch, `versioning:
   always-bump-patch`; for a minor/major put `Release-As: X.Y.Z` in a commit body) that bumps
@@ -38,6 +38,5 @@ and how to run it.
   `ghcr.io/nikitkazxc/tcloud-nginx:{X.Y.Z,X.Y,latest}` with OCI labels. `release.yml` also runs on a pushed `v*.*.*`
   tag (a tag made by `GITHUB_TOKEN` triggers nothing, hence the call). Never bump the version or edit released
   `CHANGELOG.md` entries by hand.
-- Dependabot (`.github/dependabot.yml`) updates the `Dockerfile` base image, compose images (Pebble, the test stub) and
-  GitHub Actions once a month, each ecosystem in one grouped PR, `open-pull-requests-limit: 2`. Certbot and OpenSSL come
+- Certbot and OpenSSL come
   from the Alpine packages of the base image, so a base bump updates them too.
