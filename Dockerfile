@@ -5,7 +5,8 @@ LABEL org.opencontainers.image.source="https://github.com/NikitkaZXC/tcloud-ngin
 
 RUN apk add --no-cache certbot openssl && \
     rm /etc/nginx/conf.d/default.conf && \
-    sed -i -e '/^user /d' -e 's,^pid .*,pid /tmp/nginx.pid;,' /etc/nginx/nginx.conf && \
+    sed -i -e '/^user /d' -e 's,^pid .*,pid /tmp/nginx.pid;,' -e 's,"$request","$loggable_request",' -e 's,"$http_referer","$loggable_referer",' /etc/nginx/nginx.conf && \
+    grep -q '"$loggable_request"' /etc/nginx/nginx.conf && grep -q '"$loggable_referer"' /etc/nginx/nginx.conf && \
     mkdir -p /etc/letsencrypt /var/lib/letsencrypt /var/log/letsencrypt /var/www/certbot && \
     chown -R nginx:nginx /etc/nginx/conf.d /var/cache/nginx /etc/letsencrypt /var/lib/letsencrypt /var/log/letsencrypt /var/www/certbot
 

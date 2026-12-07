@@ -56,7 +56,8 @@ tags `vX.Y.Z` and calls `release.yml` (`workflow_call`; also on a manual `v*.*.*
   `limit_req zone=auth`; 429 body in the backend format. `nginx/flower.conf.template`: rendered by
   `scripts/flower.sh` only when `FLOWER_DOMAIN` is set (lives outside `templates/` so the official envsubst skips it),
   with `conf.d/flower-allow.inc` from `FLOWER_ALLOW`. `nginx/snippets/http.conf` (zones, TLS protocols/ciphers,
-  resolver 127.0.0.11, slow-client timeouts), `snippets/tls.conf` (`listen 8443 ssl`, `http2`, certificate paths, HSTS).
+  resolver 127.0.0.11, slow-client timeouts, `$loggable_request`/`$loggable_referer` maps that log share tokens as `***`;
+  the `Dockerfile` puts them into the stock `main` log format), `snippets/tls.conf` (`listen 8443 ssl`, `http2`, certificate paths, HSTS).
 - One lineage, `tcloud`: every server uses `/etc/letsencrypt/live/tcloud/`. `scripts/certbot.sh` (`certbot-loop`):
   deletes other lineages, forces renewal when the CA in `renewal/tcloud.conf` differs from the wanted one
   (`CERTBOT_STAGING`/`ACME_SERVER`), runs `certbot certonly --webroot --cert-name tcloud --domains DOMAIN[,FLOWER_DOMAIN]
@@ -84,7 +85,7 @@ tags `vX.Y.Z` and calls `release.yml` (`workflow_call`; also on a manual `v*.*.*
   `$remote_addr` (never appends), keeps `Host` (backend Origin check), owns HSTS (hides the upstream one) and leaves other
   security headers to the frontend.
 - Path-specific limits belong to the backend (`RateLimitRule`s) and the frontend nginx (1 MB `/api/` body except
-  streaming routes). The edge must not learn upload/download/file paths; only the two stable auth paths.
+  streaming routes). The edge must not learn upload/download/file paths; only the two stable auth paths (plus the share prefixes `/s/` and `/api/public/shares/` for log redaction only).
 
 ## Rules
 

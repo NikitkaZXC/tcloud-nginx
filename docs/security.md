@@ -14,6 +14,19 @@ so other subdomains are not forced onto HTTPS. The edge owns HSTS: the frontend'
 (`proxy_hide_header`) so it is sent once. Every other security header (CSP, Permissions-Policy, COOP, nosniff) comes
 from the frontend Nginx.
 
+## Share tokens in logs
+
+Public share links carry their secret in the path (`/s/<token>`, `/api/public/shares/<token>/...`). The access log keeps
+the stock `main` format, but the `Dockerfile` swaps `$request` and `$http_referer` in it for `$loggable_request` and
+`$loggable_referer` (two `map`s in `nginx/snippets/http.conf`) that replace that path segment with `***`, as the backend
+does in its own logs: `"GET /s/***?path=a HTTP/1.1"`, `"GET /api/public/shares/***/files/x/download HTTP/1.1"`. Every
+server (port 80 redirects included) and every other path or field is logged unchanged. `tests/config.sh` checks it.
+The frontend `/s/*` pages send `Referrer-Policy: no-referrer`, so the token does not travel in `Referer` either.
+
+Limits: Nginx cannot redact the error log. Lines at `error` level (frontend unreachable, upstream timeout, `limit_conn`)
+include `request:`, `upstream:` and `referrer:` in full, so treat the container's stderr as secret and revoke a link that
+leaked there. Percent-encoded paths (`/%73/<token>`) are not matched and are logged as sent.
+
 ## Rate limits: edge vs backend
 
 The backend limits by IP and by user in Redis with JSON `429 rate_limited` and `Retry-After`
