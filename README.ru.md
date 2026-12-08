@@ -26,7 +26,7 @@ flowchart LR
 
 ## Быстрый старт
 
-DNS-запись `A` для `DOMAIN` указывает на сервер, порты 80 и 443 открыты. Запуск по порядку:
+DNS-запись `A` для `DOMAIN` указывает на сервер (только IPv4, без `AAAA`: docs/deployment.md), порты 80 и 443 открыты. Запуск по порядку:
 
 ```bash
 cd tcloud-backend && make up                                      # 1. API как `app` в tcloud_default

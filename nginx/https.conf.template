@@ -1,4 +1,9 @@
 server {
+    listen 8443 ssl default_server;
+    ssl_reject_handshake on;
+}
+
+server {
     server_name ${DOMAIN};
     include /etc/nginx/snippets/tls.conf;
 
@@ -36,6 +41,9 @@ server {
     location @too_many_requests {
         default_type application/json;
         add_header Retry-After 60 always;
+        add_header Strict-Transport-Security "max-age=31536000" always;
+        add_header X-Content-Type-Options nosniff always;
+        add_header Content-Security-Policy "default-src 'none'; frame-ancestors 'none'" always;
         return 429 '{"error":{"code":"rate_limited","message":"Too many requests","retry_after":60}}';
     }
 }

@@ -3,6 +3,7 @@ set -eu
 
 live=/etc/letsencrypt/live/tcloud
 cd /etc/nginx/conf.d
+seen=$(stat -Lc %i:%Y "$live/fullchain.pem" "$live/privkey.pem" 2>/dev/null || true)
 
 if [ ! -f "$live/fullchain.pem" ]; then
     for f in https.conf flower.conf; do
@@ -11,7 +12,6 @@ if [ ! -f "$live/fullchain.pem" ]; then
 fi
 
 (
-    seen=$(stat -Lc %i:%Y "$live/fullchain.pem" "$live/privkey.pem" 2>/dev/null || true)
     while sleep 2; do
         now=$(stat -Lc %i:%Y "$live/fullchain.pem" "$live/privkey.pem" 2>/dev/null) || continue
         [ "$now" != "$seen" ] || continue

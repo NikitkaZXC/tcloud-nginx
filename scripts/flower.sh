@@ -1,5 +1,5 @@
 #!/bin/sh
-set -eu
+set -euf
 
 [ -n "${FLOWER_DOMAIN:-}" ] || exit 0
 

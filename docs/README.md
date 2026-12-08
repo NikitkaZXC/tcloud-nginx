@@ -13,11 +13,13 @@ and how to run it.
 
 - `make test` builds `ghcr.io/nikitkazxc/tcloud-nginx:local`, runs `tests/config.sh` (renders every template with
   `DOMAIN`, `FLOWER_DOMAIN`, `FLOWER_ALLOW` and a self-signed certificate, then `nginx -t` inside the image, read-only
-  like in production) and `tests/acme.sh` (the ACME end-to-end test below). Needs only Docker.
+  like in production; then checks that a bad `DOMAIN` or `FLOWER_ALLOW` such as `0.0.0.0/0`, `::/0`, `all`, `*` or
+  empty refuses to start) and `tests/acme.sh` (the ACME end-to-end test below). Needs only Docker.
 - `tests/acme.sh` runs the production compose with `tests/docker-compose.acme.yml` (project `tcloud-nginx-test`, own
   network, no host ports) against [Pebble](https://github.com/letsencrypt/pebble), the Let's Encrypt test CA, with a
   stub `tcloud-frontend`. It proves: HTTPS is off before the certificate exists; first issuance over http-01 through the
-  shared webroot; HTTPS switch-on and proxying to the frontend; HTTP redirects to HTTPS; the private key is `600` and
+  shared webroot; HTTPS switch-on and proxying to the frontend; HTTP redirects to HTTPS; an unknown SNI and a client
+  without SNI are rejected on 443 and an unknown `Host` on 80 is not redirected; the private key is `600` and
   owned by `nginx`; a forced renewal is served without a restart; a stale lineage is deleted; changing `DOMAIN` and
   adding then removing `FLOWER_DOMAIN` reissue the certificate with exactly the configured names. It removes its
   containers, volumes and network on exit. Each wait polls a concrete condition with a timeout: Pebble answering its

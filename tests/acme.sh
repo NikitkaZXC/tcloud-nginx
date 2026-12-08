@@ -46,8 +46,15 @@ until $compose exec -T proxy wget -qO /dev/null --no-check-certificate https://p
 done
 $compose up -d certbot
 first=$(wait_for tcloud.test DNS:tcloud.test)
-$compose exec -T proxy wget -qO- --no-check-certificate https://127.0.0.1:8443/ | grep -q nginx
+$compose exec -T proxy wget -qO- --no-check-certificate https://tcloud.test:8443/ | grep -q nginx
 $compose exec -T proxy wget -qS -O /dev/null --header "Host: tcloud.test" http://127.0.0.1:8080/x 2>&1 | grep -q "Location: https://tcloud.test/x"
+[ -z "$(served unknown.test)" ] || { echo "an unknown SNI must be rejected on 443"; exit 1; }
+if $compose exec -T proxy wget -qO /dev/null --no-check-certificate https://127.0.0.1:8443/ 2>/dev/null; then
+    echo "HTTPS without SNI must be rejected"; exit 1
+fi
+if $compose exec -T proxy wget -qS -O /dev/null --header "Host: unknown.test" http://127.0.0.1:8080/x 2>&1 | grep -q Location; then
+    echo "an unknown Host on 80 must not be redirected"; exit 1
+fi
 $compose exec -T certbot stat -c '%a %U' /etc/letsencrypt/archive/tcloud/privkey1.pem | grep -qx '600 nginx'
 
 echo "2. renewal reloads nginx"
