@@ -4,9 +4,25 @@ map $http_upgrade $connection_upgrade {
 }
 
 server {
+    listen 8080;
+    server_name ${FLOWER_DOMAIN};
+    limit_conn perip 20;
+
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+    }
+
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
+
+server {
     server_name ${FLOWER_DOMAIN};
     include /etc/nginx/snippets/tls.conf;
     include /etc/nginx/conf.d/flower-allow.inc;
+    add_header X-Frame-Options DENY always;
+    add_header Content-Security-Policy "frame-ancestors 'none'" always;
 
     location / {
         set $flower http://flower:5555;

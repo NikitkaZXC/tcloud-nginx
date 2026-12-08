@@ -26,7 +26,7 @@ flowchart LR
 
 ## Quick start
 
-DNS `A` record of `DOMAIN` points to the server, ports 80 and 443 are open. Start in this order:
+DNS `A` record of `DOMAIN` points to the server (IPv4 only, no `AAAA`: docs/deployment.md), ports 80 and 443 are open. Start in this order:
 
 ```bash
 cd tcloud-backend && make up                                      # 1. API as `app` on tcloud_default

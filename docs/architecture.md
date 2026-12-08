@@ -2,21 +2,23 @@
 
 ## Image
 
-`Dockerfile`: `nginx:1.30.8-alpine` + Alpine `certbot` and `openssl`. One image for both containers, so Nginx and
+`Dockerfile`: `nginx:1.31.0-alpine` + Alpine `certbot` and `openssl`. One image for both containers, so Nginx and
 Certbot always come from one tested release. Baked in, no config bind mounts on the server:
 
 | Path in the image | Source | Role |
 |---|---|---|
-| `/etc/nginx/templates/default.conf.template` | `nginx/default.conf.template` | HTTP server on 8080: ACME webroot, `/healthz`, redirect to HTTPS |
-| `/etc/nginx/templates/https.conf.template` | `nginx/https.conf.template` | the site on 8443 (`server_name ${DOMAIN}`) |
-| `/etc/nginx/flower.conf.template` | `nginx/flower.conf.template` | Flower site, rendered only when `FLOWER_DOMAIN` is set |
+| `/etc/nginx/templates/default.conf.template` | `nginx/default.conf.template` | HTTP on 8080: default server (ACME webroot, `/healthz`, `444`) and `${DOMAIN}` (ACME, redirect to HTTPS) |
+| `/etc/nginx/templates/https.conf.template` | `nginx/https.conf.template` | 8443 default server rejecting unknown SNI, the site (`server_name ${DOMAIN}`) |
+| `/etc/nginx/flower.conf.template` | `nginx/flower.conf.template` | Flower site (and its port-80 redirect), rendered only when `FLOWER_DOMAIN` is set |
 | `/etc/nginx/snippets/http.conf`, `tls.conf` | `nginx/snippets/` | http-level limits, TLS, timeouts; server-level listen, certificate, HSTS |
+| `/docker-entrypoint.d/05-env-check.sh` | `scripts/env-check.sh` | refuses to start on a bad `DOMAIN`, `FLOWER_DOMAIN` or `FLOWER_ALLOW` |
 | `/docker-entrypoint.d/25-flower.sh` | `scripts/flower.sh` | renders `flower.conf` and the `FLOWER_ALLOW` allowlist |
 | `/docker-entrypoint.d/40-nginx-tls.sh` | `scripts/nginx-tls.sh` | keeps HTTPS off until the certificate exists, starts the certificate watcher |
 | `/usr/local/bin/certbot-loop` | `scripts/certbot.sh` | issue/renew loop |
 
-The image runs as `nginx` (uid 101). `nginx.conf` has no `user` directive and keeps its pid in `/tmp`; Nginx listens
-on 8080/8443, Compose publishes them as 80/443.
+The image runs as `nginx` (uid 101). The `Dockerfile` edits the stock `nginx.conf`: no `user` directive, pid in `/tmp`,
+`worker_connections 8192` (stock 1024), `worker_rlimit_nofile 16384`, `keepalive_timeout 15s` (stock 65), and the
+redacted log variables. Nginx listens on 8080/8443, Compose publishes them as 80/443.
 
 ## Containers and networks
 
@@ -47,8 +49,8 @@ sequenceDiagram
     participant F as tcloud-frontend nginx
     participant A as app (FastAPI)
     B->>E: :80 any path
-    E-->>B: 301 https://host/path (ACME files served from the webroot)
-    B->>E: :443 TLS, HTTP/2
+    E-->>B: 301 https://DOMAIN/path (ACME files from the webroot, unknown Host: 444)
+    B->>E: :443 TLS, HTTP/2 (unknown SNI: handshake rejected)
     E->>F: HTTP/1.1, Host kept, X-Forwarded-For = client, X-Forwarded-Proto = https
     F->>A: /api/* (X-Forwarded-For + edge address)
     A-->>F: response (streamed)

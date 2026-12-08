@@ -3,6 +3,7 @@ include /etc/nginx/snippets/http.conf;
 server {
     listen 8080 default_server;
     server_name _;
+    limit_conn perip 20;
 
     location ^~ /.well-known/acme-challenge/ {
         root /var/www/certbot;
@@ -11,6 +12,20 @@ server {
     location = /healthz {
         access_log off;
         return 200;
+    }
+
+    location / {
+        return 444;
+    }
+}
+
+server {
+    listen 8080;
+    server_name ${DOMAIN};
+    limit_conn perip 20;
+
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/certbot;
     }
 
     location / {

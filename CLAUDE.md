@@ -5,7 +5,7 @@ This file provides guidance to Claude Code when working with code in this reposi
 ## Project
 
 Public TLS edge for tcloud (`../tcloud-backend` API, `../tcloud-frontend` web UI): Nginx + Certbot in one image,
-`ghcr.io/nikitkazxc/tcloud-nginx` (`Dockerfile`: `nginx:1.30.8-alpine` + Alpine `certbot`, `openssl`), run by
+`ghcr.io/nikitkazxc/tcloud-nginx` (`Dockerfile`: `nginx:1.31.0-alpine` + Alpine `certbot`, `openssl`), run by
 `docker-compose.prod.yml` as two containers, `proxy` (`tcloud-nginx`) and `certbot` (`tcloud-certbot`). Start order on a
 server: backend, frontend, this repo. Overview in `README.md` (English) with a Russian copy `README.ru.md`; how it works in
 `docs/` (English only): `architecture.md`, `deployment.md`, `security.md`, index and development/CI/release notes in
@@ -50,29 +50,34 @@ tags `vX.Y.Z` and calls `release.yml` (`workflow_call`; also on a manual `v*.*.*
 
 ## Architecture
 
-- `nginx/default.conf.template`: HTTP server on 8080 (ACME webroot `/var/www/certbot`, `/healthz`, 301 to HTTPS).
-  `nginx/https.conf.template`: the site on 8443 for `${DOMAIN}`, one `location /` to `tcloud-frontend:80` (unbuffered,
-  no body limit, 1 h timeouts, `limit_conn perip 100`) plus exact `= /api/auth/signin` and `= /api/auth/refresh` with
-  `limit_req zone=auth`; 429 body in the backend format. `nginx/flower.conf.template`: rendered by
+- `nginx/default.conf.template`: port 8080, default server (ACME webroot `/var/www/certbot`, `/healthz`, `444`) and a
+  `${DOMAIN}` server (ACME, 301 to HTTPS), both `limit_conn perip 20`.
+  `nginx/https.conf.template`: 8443 `default_server` with `ssl_reject_handshake on`, then the site for `${DOMAIN}`, one
+  `location /` to `tcloud-frontend:80` (unbuffered, no body limit, 1 h timeouts, `limit_conn perip 100`) plus exact
+  `= /api/auth/signin` and `= /api/auth/refresh` with `limit_req zone=auth`; 429 body in the backend format with HSTS,
+  nosniff and CSP repeated (a location `add_header` drops the inherited ones). `nginx/flower.conf.template`: rendered by
   `scripts/flower.sh` only when `FLOWER_DOMAIN` is set (lives outside `templates/` so the official envsubst skips it),
-  with `conf.d/flower-allow.inc` from `FLOWER_ALLOW`. `nginx/snippets/http.conf` (zones, TLS protocols/ciphers,
-  resolver 127.0.0.11, slow-client timeouts, `$loggable_request`/`$loggable_referer` maps that log share tokens as `***`;
-  the `Dockerfile` puts them into the stock `main` log format), `snippets/tls.conf` (`listen 8443 ssl`, `http2`, certificate paths, HSTS).
+  with `conf.d/flower-allow.inc` from `FLOWER_ALLOW`, a port-80 ACME + redirect server, `X-Frame-Options DENY` and CSP
+  `frame-ancestors 'none'`. `scripts/env-check.sh` (`/docker-entrypoint.d/05-…`) refuses to start on a bad `DOMAIN`,
+  `FLOWER_DOMAIN` (`[a-z0-9.-]`) or `FLOWER_ALLOW` (only IPs/CIDRs, non-empty, no `/0`). `nginx/snippets/http.conf` (zones, TLS protocols/ciphers,
+  resolver 127.0.0.11, slow-client timeouts (`client_header_timeout 10s` also bounds the TLS handshake), `$loggable_request`/`$loggable_referer` maps that log share tokens as `***`;
+  the `Dockerfile` puts them into the stock `main` log format and also sets `worker_connections 8192`,
+  `worker_rlimit_nofile 16384`, `keepalive_timeout 15s` in the stock `nginx.conf`), `snippets/tls.conf` (`listen 8443 ssl`, `http2`, certificate paths, HSTS).
 - One lineage, `tcloud`: every server uses `/etc/letsencrypt/live/tcloud/`. `scripts/certbot.sh` (`certbot-loop`):
   deletes other lineages, forces renewal when the CA in `renewal/tcloud.conf` differs from the wanted one
   (`CERTBOT_STAGING`/`ACME_SERVER`), runs `certbot certonly --webroot --cert-name tcloud --domains DOMAIN[,FLOWER_DOMAIN]
   --keep-until-expiring` (Certbot reissues by itself when the names differ, both ways); every 12 h, 10 min after an error.
-- `scripts/nginx-tls.sh` (`/docker-entrypoint.d/40-…`): no certificate → `https.conf`/`flower.conf` renamed to
+- `scripts/nginx-tls.sh` (`/docker-entrypoint.d/40-…`): records the certificate state first, then no certificate → `https.conf`/`flower.conf` renamed to
   `*.conf.off`; a background watcher stats `fullchain.pem`/`privkey.pem` every 2 s and on change re-enables them and
   `nginx -s reload`.
 - Image runs as `nginx` (uid 101): `user` directive removed, pid in `/tmp`, ports 8080/8443 published as 80/443.
   Compose: both containers `read_only` with tmpfs (`uid=101`) for written paths, volumes `certs` (ro in proxy) and
   `acme-challenge` (ro in proxy), healthchecks (`/healthz`; certbot `openssl x509 -checkend 604800`), `certbot` waits
   for a healthy `proxy`, `restart: unless-stopped`, json-file logs 50 MB × 5.
-- Tests: `tests/config.sh` (read-only container, all templates incl. Flower, `nginx -t`), `tests/acme.sh` +
+- Tests: `tests/config.sh` (read-only container, all templates incl. Flower, `nginx -t`, bad env values refuse to start), `tests/acme.sh` +
   `tests/docker-compose.acme.yml` + `tests/pebble-config.json` (project `tcloud-nginx-test`, network
   `tcloud-nginx-test`, Pebble `ghcr.io/letsencrypt/pebble`, stub frontend; checks first issuance, HTTPS switch-on,
-  redirect, key mode `600 nginx`, renewal reload, stale lineage removal, domain change and Flower name add/remove;
+  redirect, unknown SNI / no SNI rejected on 443, unknown Host not redirected on 80, key mode `600 nginx`, renewal reload, stale lineage removal, domain change and Flower name add/remove;
   cleans up on exit).
 
 ## Cross-repo contract
@@ -84,6 +89,8 @@ tags `vX.Y.Z` and calls `release.yml` (`workflow_call`; also on a manual `v*.*.*
 - Backend `FORWARDED_ALLOW_IPS=172.31.251.0/24,172.31.250.0/24`, never `*`. The edge overwrites `X-Forwarded-For` with
   `$remote_addr` (never appends), keeps `Host` (backend Origin check), owns HSTS (hides the upstream one) and leaves other
   security headers to the frontend.
+- Public DNS is IPv4 only (no `AAAA`): `tcloud-edge` is IPv4-only, so IPv6 clients would all appear as the bridge
+  gateway and share one rate-limit bucket (docs/deployment.md).
 - Path-specific limits belong to the backend (`RateLimitRule`s) and the frontend nginx (1 MB `/api/` body except
   streaming routes). The edge must not learn upload/download/file paths; only the two stable auth paths (plus the share prefixes `/s/` and `/api/public/shares/` for log redaction only).
 

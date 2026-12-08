@@ -24,3 +24,11 @@ for want in '"GET /s/*** HTTP' '"GET /s/***?path=a/b HTTP' '"GET /api/public/sha
     '"GET /plain/path HTTP' '"https://tcloud.test/s/***?path=a"'; do
     echo "$log" | grep -qF "$want" || { echo "missing in the access log: $want"; exit 1; }
 done
+
+for bad in "DOMAIN=tcloud.test;" "FLOWER_ALLOW=0.0.0.0/0" "FLOWER_ALLOW=::/0" "FLOWER_ALLOW=all" "FLOWER_ALLOW=*" "FLOWER_ALLOW="; do
+    if docker run --rm --read-only --tmpfs /tmp:uid=101 --tmpfs /etc/nginx/conf.d:uid=101 --tmpfs /var/cache/nginx:uid=101 \
+        -e DOMAIN=tcloud.test -e FLOWER_DOMAIN=flower.tcloud.test -e FLOWER_ALLOW=10.0.0.0/8 -e "$bad" \
+        "$image" /docker-entrypoint.sh nginx -t >/dev/null 2>&1; then
+        echo "started with $bad"; exit 1
+    fi
+done

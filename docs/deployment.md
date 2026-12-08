@@ -5,9 +5,10 @@ Nothing is built on the server: `make up` pulls `ghcr.io/nikitkazxc/tcloud-nginx
 
 ## Server checklist
 
-1. DNS: an `A` record for `DOMAIN` (and `FLOWER_DOMAIN` if used) pointing to the server. Add `AAAA` only when IPv6
-   works on the server.
-2. Firewall: TCP `80` and `443` open; nothing else on the host listens on them.
+1. DNS: an `A` record for `DOMAIN` (and `FLOWER_DOMAIN` if used) pointing to the server. IPv4 only: do not add an
+   `AAAA` record, see "IPv4 only" below.
+2. Firewall: TCP `80` and `443` open; nothing else on the host listens on them. Add the per-IP connection cap from
+   "Host firewall" below.
 3. `tcloud-backend` is up (`make up`), its `.env` keeps `FORWARDED_ALLOW_IPS=172.31.251.0/24,172.31.250.0/24`
    (security.md, "Client IP").
 4. `tcloud-frontend` is up (`make up`): it creates the `tcloud-edge` network this compose joins.
@@ -29,13 +30,16 @@ retried every 10 minutes.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `DOMAIN` | required | public site hostname |
+| `DOMAIN` | required | public site hostname (lowercase `a-z`, `0-9`, `.`, `-`) |
 | `ACME_EMAIL` | required | ACME account email (expiry notices) |
 | `CERTBOT_STAGING` | `0` | `1` = Let's Encrypt staging CA (untrusted certificate, generous rate limits) |
 | `ACME_SERVER` | Let's Encrypt production | another ACME directory URL (other CA, Pebble in tests); ignored when `CERTBOT_STAGING=1` |
 | `NGINX_VERSION` | `latest` | image tag: `X.Y.Z`, `X.Y`, `latest`, `local` (`make build-local`) |
-| `FLOWER_DOMAIN` | empty | Flower hostname; empty disables Flower and drops the name from the certificate |
-| `FLOWER_ALLOW` | empty | comma-separated IPs/CIDRs allowed to open Flower; required with `FLOWER_DOMAIN` |
+| `FLOWER_DOMAIN` | empty | Flower hostname (same characters as `DOMAIN`); empty disables Flower and drops the name from the certificate |
+| `FLOWER_ALLOW` | empty | comma-separated IPs/CIDRs allowed to open Flower; required with `FLOWER_DOMAIN`; `all`, `*` and `/0` are refused |
+
+The proxy checks `DOMAIN`, `FLOWER_DOMAIN` and `FLOWER_ALLOW` before Nginx starts (`scripts/env-check.sh`) and exits
+with a message naming the bad value, so a typo cannot inject config or open Flower to everyone.
 | `BACKEND_NETWORK` | `tcloud_default` | backend network the proxy joins for Flower |
 
 ## Versions and updates
@@ -68,6 +72,48 @@ joins the backend network and serves `https://FLOWER_DOMAIN`, proxying to `flowe
 Addresses outside `FLOWER_ALLOW` get `403`; the rest still need Flower's own login (`FLOWER_USER`/`FLOWER_PASSWORD` in
 the backend). Plain `docker compose` commands need both `-f` files; the Makefile adds them.
 
+## IPv4 only
+
+Publish only `A` records. `tcloud-edge` (created by `tcloud-frontend`) is an IPv4-only bridge network, so Docker hands
+IPv6 connections to the published ports through `docker-proxy` and Nginx sees every IPv6 client as the bridge gateway
+`172.31.250.1`. All IPv6 users would then share one per-IP bucket at the edge (`limit_conn`, the auth `limit_req`) and in
+the backend (that address is inside the trusted `FORWARDED_ALLOW_IPS`), so one IPv6 client could get all of them `429`
+and brute force over IPv6 could not be told apart per IP. Real IPv6 needs `enable_ipv6` with its own subnet on
+`tcloud-edge` (frontend compose, Docker `ip6tables`), changed in both repositories together.
+
+## Host firewall
+
+Nginx limits concurrent requests per IP (`limit_conn`: 100 on 443, 20 on 80), but connections that are still in the
+TLS handshake, waiting for headers (`client_header_timeout 10s`) or idle in keep-alive (`15s`) are not counted. Each
+worker holds 8192 connections, so a single host can still try to fill them. Cap TCP connections per source IP on the
+host, before Docker. Docker DNATs published ports in `PREROUTING`, so the rule goes into the `DOCKER-USER` chain and
+matches the original port with `conntrack`:
+
+```bash
+iptables -I DOCKER-USER -p tcp -m conntrack --ctorigdstport 443 --ctstate NEW \
+  -m connlimit --connlimit-above 200 --connlimit-mask 32 -j REJECT --reject-with tcp-reset
+iptables -I DOCKER-USER -p tcp -m conntrack --ctorigdstport 80 --ctstate NEW \
+  -m connlimit --connlimit-above 50 --connlimit-mask 32 -j REJECT --reject-with tcp-reset
+```
+
+nftables equivalent (own table, runs before Docker's `filter` hooks at priority `-1`):
+
+```text
+table inet tcloud-edge {
+    set conn443 { type ipv4_addr; flags dynamic; }
+    set conn80 { type ipv4_addr; flags dynamic; }
+    chain forward {
+        type filter hook forward priority -1; policy accept;
+        ct original proto-dst 443 ct state new add @conn443 { ip saddr ct count over 200 } reject with tcp reset
+        ct original proto-dst 80 ct state new add @conn80 { ip saddr ct count over 50 } reject with tcp reset
+    }
+}
+```
+
+The caps sit above the Nginx limits so a normal browser (a few HTTP/2 connections) never hits them; users behind one
+NAT share a cap, so raise it if many of them use the site at once. Persist the rules with your distribution's
+`iptables-persistent` / `nftables.service`.
+
 ## Upgrading from the bind-mount layout
 
 The previous layout (`nginx:1.30.8-alpine` and `certbot/certbot` with mounted configs, volumes `letsencrypt`/`acme`,
@@ -85,6 +131,8 @@ Then remove the old volumes: `docker volume rm tcloud-nginx_letsencrypt tcloud-n
 | HTTPS does not come up | `make logs`: certbot never succeeded (the proxy keeps HTTPS off without a certificate); `docker exec tcloud-nginx ls /etc/nginx/conf.d` shows `*.conf.off` until then |
 | `502` on the site | `tcloud-frontend` is down or not on `tcloud-edge` (`docker network inspect tcloud-edge`) |
 | `403` on Flower | your IP is not in `FLOWER_ALLOW` |
+| proxy exits at start with `05-env-check.sh: ...` | fix the named `.env` value (`DOMAIN`, `FLOWER_DOMAIN`, `FLOWER_ALLOW`) |
+| `https://<server IP>/` or another name fails the TLS handshake | expected: only `DOMAIN` and `FLOWER_DOMAIN` are served; port 80 closes unknown names without a reply (`444`) |
 | every user shares one IP in backend limits | backend `FORWARDED_ALLOW_IPS` (security.md) |
 | config change not applied | `make check` (`nginx -t`), `make reload`; image changes need `make update` |
 | `certbot` unhealthy | no certificate after 15 min or it expires within 7 days: renewals fail, see `make logs` |

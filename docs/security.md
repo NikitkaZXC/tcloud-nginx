@@ -4,7 +4,11 @@
 
 - TLS 1.2 and 1.3 only, ECDHE with AES-GCM or ChaCha20-Poly1305 (`nginx/snippets/http.conf`), server cipher preference
   off (clients pick, all offered suites are strong), shared session cache 10 MB for 1 day, session tickets off.
-- HTTP/2 on 443. Port 80 serves only ACME challenges, `/healthz` and a `301` to HTTPS.
+- HTTP/2 on 443. A catch-all default server on 443 rejects the TLS handshake (`ssl_reject_handshake on`) for any
+  SNI other than `DOMAIN`/`FLOWER_DOMAIN` and for clients without SNI (`https://<IP>/`), so scanners never reach the
+  site or Flower and the Flower vhost can never become the default.
+- Port 80: ACME challenges (any name, so issuance works before the certificate exists), `/healthz`, a `301` to HTTPS
+  only for `DOMAIN` and `FLOWER_DOMAIN`; any other `Host` is closed without a reply (`444`).
 - Upstream names are resolved by Docker DNS only (`resolver 127.0.0.11`), `server_tokens off`.
 
 ## HSTS
@@ -12,7 +16,8 @@
 `Strict-Transport-Security: max-age=31536000` on every HTTPS response (`always`), no `includeSubDomains`, no preload,
 so other subdomains are not forced onto HTTPS. The edge owns HSTS: the frontend's own header is hidden
 (`proxy_hide_header`) so it is sent once. Every other security header (CSP, Permissions-Policy, COOP, nosniff) comes
-from the frontend Nginx.
+from the frontend Nginx. The edge's own `429` (`@too_many_requests`, which never reaches the frontend) repeats HSTS and
+adds `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`.
 
 ## Share tokens in logs
 
@@ -37,7 +42,8 @@ does not repeat path-specific rules and does not need to know file, upload or do
 
 | Layer | What it limits |
 |---|---|
-| edge | per IP: 100 concurrent connections/streams (`limit_conn`); slow clients: `client_header_timeout 15s`, `client_body_timeout 60s`, `send_timeout 60s` (between reads/writes, so moving transfers are not cut); no body limit, no buffering, 1 h proxy timeouts for every path |
+| edge | per IP: 100 concurrent connections/streams on 443, 20 on 80 (`limit_conn`, one shared zone); slow clients: `client_header_timeout 10s` (also bounds the TLS handshake), `keepalive_timeout 15s`, `client_body_timeout 60s`, `send_timeout 60s` (between reads/writes, so moving transfers are not cut); no body limit, no buffering, 1 h proxy timeouts for every path |
+| edge | capacity: `worker_connections 8192` per worker (`worker_rlimit_nofile 16384`, set in the `Dockerfile`); a proxied request uses two (client + upstream). Connections not yet in a request are capped only by the host firewall (deployment.md, "Host firewall") |
 | edge | `POST /api/auth/signin` and `/api/auth/refresh` (exact locations): 30/min per IP, burst 20, so brute force stays bounded even when the backend fails open (Redis down) |
 | frontend nginx | `client_max_body_size 1m` on `/api/` except uploads, sessions and storage photos |
 | backend | everything else: `SIGNIN_IP`, `SIGNIN_LOGIN`, `REFRESH_IP`, `UPLOAD_USER`, `FILE_READ_USER`, `API_USER`, ... and the body limit middleware |
@@ -75,5 +81,8 @@ shares one IP in the backend limits.
 ## Flower allowlist
 
 Flower is served only when `FLOWER_DOMAIN` is set. `FLOWER_ALLOW` (comma-separated IPs/CIDRs) becomes `allow ...;`
-lines followed by `deny all;`, so an empty list denies everyone. Matching uses the TCP peer address, not headers.
-Flower's own basic auth (`FLOWER_USER`/`FLOWER_PASSWORD`) stays on top.
+lines followed by `deny all;`. Matching uses the TCP peer address, not headers. `scripts/env-check.sh` refuses to start
+the proxy when the list is empty, contains anything but IPs/CIDRs (`all`, `*`, `;`) or a `/0` prefix (`0.0.0.0/0`,
+`::/0`). Flower's own basic auth (`FLOWER_USER`/`FLOWER_PASSWORD`) stays on top. The Flower vhost sends
+`X-Frame-Options: DENY` and `Content-Security-Policy: frame-ancestors 'none'`, so it cannot be framed for clickjacking
+of its control buttons.
