@@ -31,12 +31,14 @@ redacted log variables. Nginx listens on 8080/8443, Compose publishes them as 80
 
 Both are `read_only` with tmpfs for the paths they write (`/tmp`, `/etc/nginx/conf.d`, `/var/cache/nginx` for the
 proxy; `/tmp`, `/var/lib/letsencrypt`, `/var/log/letsencrypt` for certbot), `restart: unless-stopped`, json-file logs
-50 MB × 5 like the backend. `certbot` starts after `proxy` is healthy.
+50 MB × 5 like the backend, `cap_drop: [ALL]` and `no-new-privileges` (the image runs as uid 101 on unprivileged ports,
+so it needs no capabilities). `certbot` starts after `proxy` is healthy.
 
-- `tcloud-edge` (`172.31.250.0/24`) is external: `tcloud-frontend` creates it. The proxy reaches `tcloud-frontend:80`.
+- `tcloud-edge` (`172.31.250.0/24`) is external: `tcloud-frontend` creates it. The proxy reaches `tcloud-frontend:8080` (the frontend runs the unprivileged nginx image).
 - `docker-compose.flower.yml` (added by the Makefile when `FLOWER_DOMAIN` is set) passes `FLOWER_DOMAIN` and
-  `FLOWER_ALLOW` to the proxy and joins it to the backend network `${BACKEND_NETWORK:-tcloud_default}`
-  (`172.31.251.0/24`) to reach `flower:5555`.
+  `FLOWER_ALLOW` to the proxy and joins it to the external network `tcloud-flower` (created by the backend compose,
+  only `flower` is on it) to reach `flower:5555`; the edge is never on `tcloud_default`, so the datastores are not
+  reachable from it.
 - Upstreams are variables resolved through Docker DNS (`resolver 127.0.0.11 valid=10s`), so the proxy starts even
   when the frontend or Flower is down and follows their restarts.
 

@@ -40,7 +40,11 @@ retried every 10 minutes.
 
 The proxy checks `DOMAIN`, `FLOWER_DOMAIN` and `FLOWER_ALLOW` before Nginx starts (`scripts/env-check.sh`) and exits
 with a message naming the bad value, so a typo cannot inject config or open Flower to everyone.
-| `BACKEND_NETWORK` | `tcloud_default` | backend network the proxy joins for Flower |
+
+`BACKEND_NETWORK` is gone: with Flower the proxy joins the backend's dedicated network `tcloud-flower` (only `flower` is
+on it) instead of the whole `tcloud_default`. On an existing server remove `BACKEND_NETWORK` from `.env` and update
+together with `tcloud-frontend`, whose container now listens on 8080 (step-by-step guide: backend
+`docs/deployment.md`, "Upgrading an existing server to the hardened compose"): `cd tcloud-frontend && make up && cd ../tcloud-nginx && make up`.
 
 ## Versions and updates
 
