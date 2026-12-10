@@ -25,7 +25,9 @@ Public share links carry their secret in the path (`/s/<token>`, `/api/public/sh
 the stock `main` format, but the `Dockerfile` swaps `$request` and `$http_referer` in it for `$loggable_request` and
 `$loggable_referer` (two `map`s in `nginx/snippets/http.conf`) that replace that path segment with `***`, as the backend
 does in its own logs: `"GET /s/***?path=a HTTP/1.1"`, `"GET /api/public/shares/***/files/x/download HTTP/1.1"`. Every
-server (port 80 redirects included) and every other path or field is logged unchanged. `tests/config.sh` checks it.
+server (port 80 redirects included) and every other path or field is logged unchanged. `$remote_user` is replaced by
+`-` too, so a Basic auth login (WebDAV clients) never reaches the log; `Authorization` is not a log field. `tests/config.sh`
+checks both.
 The frontend `/s/*` pages send `Referrer-Policy: no-referrer`, so the token does not travel in `Referer` either.
 
 Nginx cannot redact the error log, and lines at `error` level (frontend unreachable, upstream timeout, `limit_conn`)
@@ -48,10 +50,10 @@ does not repeat path-specific rules and does not need to know file, upload or do
 
 | Layer | What it limits |
 |---|---|
-| edge | per IP: 100 concurrent connections/streams on 443, 20 on 80 (`limit_conn`, one shared zone); slow clients: `client_header_timeout 10s` (also bounds the TLS handshake), `keepalive_timeout 15s`, `client_body_timeout 60s`, `send_timeout 60s` (between reads/writes, so moving transfers are not cut); no body limit, no buffering, 1 h proxy timeouts for every path |
+| edge | per IP: 100 concurrent connections/streams on 443, 20 on 80 (`limit_conn`, one shared zone; WebDAV clients and the web UI share the 443 bucket, enough for their parallel connections); slow clients: `client_header_timeout 10s` (also bounds the TLS handshake), `keepalive_timeout 15s`, `client_body_timeout 60s`, `send_timeout 60s` (between reads/writes, so moving transfers are not cut); no body limit, no buffering, 1 h proxy timeouts for every path |
 | edge | capacity: `worker_connections 8192` per worker (`worker_rlimit_nofile 16384`, set in the `Dockerfile`); a proxied request uses two (client + upstream). Connections not yet in a request are capped only by the host firewall (deployment.md, "Host firewall") |
 | edge | `POST /api/auth/signin` and `/api/auth/refresh` (exact locations): 30/min per IP, burst 20, so brute force stays bounded even when the backend fails open (Redis down) |
-| frontend nginx | `client_max_body_size 1m` on `/api/` except uploads, sessions and storage photos |
+| frontend nginx | `client_max_body_size 1m` on `/api/` except uploads, sessions and storage photos; `/dav` unlimited (streaming) |
 | backend | everything else: `SIGNIN_IP`, `SIGNIN_LOGIN`, `REFRESH_IP`, `UPLOAD_USER`, `FILE_READ_USER`, `API_USER`, ... and the body limit middleware |
 
 The edge auth limit is looser than the backend's (`SIGNIN_IP` 20/min, `REFRESH_IP` 60/min, the edge burst covers the

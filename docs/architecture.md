@@ -62,7 +62,13 @@ sequenceDiagram
 
 The edge knows only two paths, `/api/auth/signin` and `/api/auth/refresh` (an IP rate limit, security.md). Everything
 else, uploads and downloads included, goes through one `location /` with no request or response buffering, no body
-size limit and 1 h proxy timeouts; per-path body limits live in the frontend Nginx and the backend.
+size limit and 1 h proxy timeouts; per-path body limits live in the frontend Nginx and the backend. That includes the
+backend's WebDAV drives (`/dav/<storage>/`, Basic auth): no `limit_except` or method filter anywhere, so `PROPFIND`,
+`PROPPATCH`, `MKCOL`, `MOVE`, `COPY`, `LOCK`, `UNLOCK` pass like `GET`/`PUT`, and every request header (`Authorization`,
+`Depth`, `Destination`, `Overwrite`, `Lock-Token`, `If`, `Timeout`, `Range`) is forwarded unchanged; large `PUT`s stream
+(no request buffering) and `Range` downloads come back unbuffered. `/dav/` gets no location of its own: the shared
+`limit_conn perip 100` already covers a WebDAV client's parallel connections (Finder, Explorer, rclone use a handful)
+next to the web UI, and brute force over Basic auth is the backend's per-IP/per-login limit (security.md).
 
 ## Certificate lifecycle
 

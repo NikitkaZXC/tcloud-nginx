@@ -5,10 +5,10 @@ LABEL org.opencontainers.image.source="https://github.com/NikitkaZXC/tcloud-ngin
 
 RUN apk add --no-cache certbot openssl && \
     rm /etc/nginx/conf.d/default.conf && \
-    sed -i -e '/^user /d' -e 's,^pid .*,pid /tmp/nginx.pid;,' -e 's,"$request","$loggable_request",' -e 's,"$http_referer","$loggable_referer",' \
+    sed -i -e '/^user /d' -e 's,^pid .*,pid /tmp/nginx.pid;,' -e 's,"$request","$loggable_request",' -e 's,"$http_referer","$loggable_referer",' -e 's,$remote_user,-,' \
         -e 's,worker_connections .*,worker_connections 8192;,' -e '/^worker_processes /a worker_rlimit_nofile 16384;' \
         -e 's,keepalive_timeout .*,keepalive_timeout 15s;,' /etc/nginx/nginx.conf && \
-    grep -q '"$loggable_request"' /etc/nginx/nginx.conf && grep -q '"$loggable_referer"' /etc/nginx/nginx.conf && \
+    grep -q '"$loggable_request"' /etc/nginx/nginx.conf && grep -q '"$loggable_referer"' /etc/nginx/nginx.conf && ! grep -q remote_user /etc/nginx/nginx.conf && \
     grep -q 'worker_connections 8192;' /etc/nginx/nginx.conf && grep -q '^worker_rlimit_nofile 16384;' /etc/nginx/nginx.conf && \
     grep -q 'keepalive_timeout 15s;' /etc/nginx/nginx.conf && \
     mkdir -p /etc/letsencrypt /var/lib/letsencrypt /var/log/letsencrypt /var/www/certbot && \

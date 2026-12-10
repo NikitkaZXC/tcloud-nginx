@@ -64,7 +64,7 @@ tags `vX.Y.Z` and calls `release.yml` (`workflow_call`; also on a manual `v*.*.*
   `frame-ancestors 'none'`. `scripts/env-check.sh` (`/docker-entrypoint.d/05-…`) refuses to start on a bad `DOMAIN`,
   `FLOWER_DOMAIN` (`[a-z0-9.-]`) or `FLOWER_ALLOW` (only IPs/CIDRs, non-empty, no `/0`). `nginx/snippets/http.conf` (zones, TLS protocols/ciphers,
   resolver 127.0.0.11, slow-client timeouts (`client_header_timeout 10s` also bounds the TLS handshake), `$loggable_request`/`$loggable_referer` maps that log share tokens as `***`;
-  the `Dockerfile` puts them into the stock `main` log format and also sets `worker_connections 8192`,
+  the `Dockerfile` puts them into the stock `main` log format, replaces `$remote_user` there with `-` (no Basic auth logins in the log) and also sets `worker_connections 8192`,
   `worker_rlimit_nofile 16384`, `keepalive_timeout 15s` in the stock `nginx.conf`), `snippets/tls.conf` (`listen 8443 ssl`, `http2`, certificate paths, HSTS).
 - One lineage, `tcloud`: every server uses `/etc/letsencrypt/live/tcloud/`. `scripts/certbot.sh` (`certbot-loop`):
   deletes other lineages, forces renewal when the CA in `renewal/tcloud.conf` differs from the wanted one
@@ -87,6 +87,8 @@ tags `vX.Y.Z` and calls `release.yml` (`workflow_call`; also on a manual `v*.*.*
 
 - `tcloud-frontend` creates network `tcloud-edge` (`172.31.250.0/24`) and runs container `tcloud-frontend` on port 8080 (unprivileged nginx);
   this repo joins `tcloud-edge` as external. Change both repos together.
+- WebDAV (`/dav/<storage>/`, Basic auth) needs nothing path-specific here: `location /` filters no methods, forwards all
+  headers, streams both ways with no body limit; never add `limit_except` or a method allowlist.
 - The backend creates network `tcloud-flower` with only `flower` on it; the Flower overlay joins it as external
   (Flower as `flower:5555`). The edge never joins `tcloud_default` (`172.31.251.0/24`).
 - Backend `FORWARDED_ALLOW_IPS=172.31.251.0/24,172.31.250.0/24`, never `*`. The edge overwrites `X-Forwarded-For` with
