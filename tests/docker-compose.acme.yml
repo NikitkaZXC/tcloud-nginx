@@ -29,7 +29,7 @@ services:
     networks: [edge]
 
   tcloud-frontend:
-    image: nginx:1.31.0-alpine
+    image: nginxinc/nginx-unprivileged:1.31-alpine
     networks: [edge]
 
 networks:

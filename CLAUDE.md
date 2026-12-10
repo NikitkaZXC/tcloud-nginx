@@ -37,12 +37,14 @@ docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint
 
 Server needs only `docker-compose.prod.yml`, `docker-compose.flower.yml`, `Makefile`, `.env` (from `.env.example`:
 `DOMAIN`, `ACME_EMAIL`, `CERTBOT_STAGING`, `ACME_SERVER`, `NGINX_VERSION`, `FLOWER_DOMAIN`, `FLOWER_ALLOW`,
-`BACKEND_NETWORK`; table in `docs/deployment.md`).
+table in `docs/deployment.md`).
 
 CI: `.github/workflows/ci.yml` (push to `main` + PRs, concurrency cancels older runs, read-only token): `lint`
 (shellcheck, `docker compose config` with and without the Flower file) and `test` (image build, `tests/config.sh`,
 `tests/acme.sh`). Every action is pinned by full commit SHA with a `# vX.Y.Z` comment; get SHAs with
 `git ls-remote https://github.com/<owner>/<repo> refs/tags/<tag>`, never invent them.
+`Dockerfile` base pinned by digest (`nginx:X.Y.Z-alpine@sha256:…`); Dependabot `.github/dependabot.yml` (docker +
+docker-compose in `/tests`, monthly; not GitHub Actions) bumps tag and digest together.
 Release: release-please (`.github/workflows/release-please.yml`, `release-please-config.json`,
 `.release-please-manifest.json`, `release-type: simple`, bumps `version.txt` + `CHANGELOG.md`); merging the release PR
 tags `vX.Y.Z` and calls `release.yml` (`workflow_call`; also on a manual `v*.*.*` tag) →
@@ -53,8 +55,9 @@ tags `vX.Y.Z` and calls `release.yml` (`workflow_call`; also on a manual `v*.*.*
 - `nginx/default.conf.template`: port 8080, default server (ACME webroot `/var/www/certbot`, `/healthz`, `444`) and a
   `${DOMAIN}` server (ACME, 301 to HTTPS), both `limit_conn perip 20`.
   `nginx/https.conf.template`: 8443 `default_server` with `ssl_reject_handshake on`, then the site for `${DOMAIN}`, one
-  `location /` to `tcloud-frontend:80` (unbuffered, no body limit, 1 h timeouts, `limit_conn perip 100`) plus exact
-  `= /api/auth/signin` and `= /api/auth/refresh` with `limit_req zone=auth`; 429 body in the backend format with HSTS,
+  `location /` to `tcloud-frontend:8080` (unbuffered, no body limit, 1 h timeouts, `limit_conn perip 100`) plus exact
+  `= /api/auth/signin` and `= /api/auth/refresh` with `limit_req zone=auth`, and `/s/` + `/api/public/shares/` with
+  `error_log … crit` (share tokens never reach the error log; the port-80 `${DOMAIN}` server has the same as a regex); 429 body in the backend format with HSTS,
   nosniff and CSP repeated (a location `add_header` drops the inherited ones). `nginx/flower.conf.template`: rendered by
   `scripts/flower.sh` only when `FLOWER_DOMAIN` is set (lives outside `templates/` so the official envsubst skips it),
   with `conf.d/flower-allow.inc` from `FLOWER_ALLOW`, a port-80 ACME + redirect server, `X-Frame-Options DENY` and CSP
@@ -71,7 +74,7 @@ tags `vX.Y.Z` and calls `release.yml` (`workflow_call`; also on a manual `v*.*.*
   `*.conf.off`; a background watcher stats `fullchain.pem`/`privkey.pem` every 2 s and on change re-enables them and
   `nginx -s reload`.
 - Image runs as `nginx` (uid 101): `user` directive removed, pid in `/tmp`, ports 8080/8443 published as 80/443.
-  Compose: both containers `read_only` with tmpfs (`uid=101`) for written paths, volumes `certs` (ro in proxy) and
+  Compose: both containers `cap_drop: [ALL]`, `no-new-privileges`, `read_only` with tmpfs (`uid=101`) for written paths, volumes `certs` (ro in proxy) and
   `acme-challenge` (ro in proxy), healthchecks (`/healthz`; certbot `openssl x509 -checkend 604800`), `certbot` waits
   for a healthy `proxy`, `restart: unless-stopped`, json-file logs 50 MB × 5.
 - Tests: `tests/config.sh` (read-only container, all templates incl. Flower, `nginx -t`, bad env values refuse to start), `tests/acme.sh` +
@@ -82,10 +85,10 @@ tags `vX.Y.Z` and calls `release.yml` (`workflow_call`; also on a manual `v*.*.*
 
 ## Cross-repo contract
 
-- `tcloud-frontend` creates network `tcloud-edge` (`172.31.250.0/24`) and runs container `tcloud-frontend` on port 80;
+- `tcloud-frontend` creates network `tcloud-edge` (`172.31.250.0/24`) and runs container `tcloud-frontend` on port 8080 (unprivileged nginx);
   this repo joins `tcloud-edge` as external. Change both repos together.
-- Backend network `tcloud_default` is fixed at `172.31.251.0/24` (Flower overlay joins it as `BACKEND_NETWORK`, Flower as
-  `flower:5555`).
+- The backend creates network `tcloud-flower` with only `flower` on it; the Flower overlay joins it as external
+  (Flower as `flower:5555`). The edge never joins `tcloud_default` (`172.31.251.0/24`).
 - Backend `FORWARDED_ALLOW_IPS=172.31.251.0/24,172.31.250.0/24`, never `*`. The edge overwrites `X-Forwarded-For` with
   `$remote_addr` (never appends), keeps `Host` (backend Origin check), owns HSTS (hides the upstream one) and leaves other
   security headers to the frontend.

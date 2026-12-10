@@ -14,7 +14,7 @@ Let's Encrypt). На хост ничего не ставится, на серв�
 ```mermaid
 flowchart LR
     client["Браузер"] -- ":80 ACME, редирект<br/>:443 HTTPS" --> proxy["proxy<br/>tcloud-nginx"]
-    proxy -- "tcloud-edge" --> frontend["tcloud-frontend:80<br/>SPA, прокси /api"]
+    proxy -- "tcloud-edge" --> frontend["tcloud-frontend:8080<br/>SPA, прокси /api"]
     frontend -- "tcloud_default" --> app["app:8000<br/>tcloud-backend"]
     proxy -. "FLOWER_DOMAIN, allowlist" .-> flower["flower:5555"]
     certbot["certbot<br/>каждые 12 ч"] -- "файлы http-01" --> acme[("acme-challenge")]

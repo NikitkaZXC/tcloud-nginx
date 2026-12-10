@@ -28,9 +28,15 @@ does in its own logs: `"GET /s/***?path=a HTTP/1.1"`, `"GET /api/public/shares/*
 server (port 80 redirects included) and every other path or field is logged unchanged. `tests/config.sh` checks it.
 The frontend `/s/*` pages send `Referrer-Policy: no-referrer`, so the token does not travel in `Referer` either.
 
-Limits: Nginx cannot redact the error log. Lines at `error` level (frontend unreachable, upstream timeout, `limit_conn`)
-include `request:`, `upstream:` and `referrer:` in full, so treat the container's stderr as secret and revoke a link that
-leaked there. Percent-encoded paths (`/%73/<token>`) are not matched and are logged as sent.
+Nginx cannot redact the error log, and lines at `error` level (frontend unreachable, upstream timeout, `limit_conn`)
+include `request:`, `upstream:` and `referrer:` in full. So the share paths have their own locations with
+`error_log … crit`: `location /s/` and `location /api/public/shares/` on 443 (same `proxy_pass` as `/`) and
+`location ~ ^/(s|api/public/shares)/` in the `${DOMAIN}` server on 80 (the redirect). Location matching uses the
+normalized URI, so `//s/…` and `/%73/…` land there too. Errors on every other path stay at the stock `notice` level; the
+frontend nginx does the same for its share locations. `tests/config.sh` checks that an upstream failure is logged for a
+plain path and not for share paths. Left: errors that happen before a location is chosen (malformed request line,
+header timeout) still print the request line, so keep treating stderr as sensitive. In the access log percent-encoded
+paths (`/%73/<token>`) are not matched by the redaction `map` and are logged as sent.
 
 ## Rate limits: edge vs backend
 
@@ -71,7 +77,11 @@ shares one IP in the backend limits.
 ## Containers, keys, files
 
 - Both containers run as `nginx` (uid 101), not root: Nginx listens on 8080/8443 (published as 80/443), Certbot uses
-  its default directories owned by that user. Root filesystems are read-only, writable paths are tmpfs.
+  its default directories owned by that user. Root filesystems are read-only, writable paths are tmpfs; all
+  capabilities are dropped and `no-new-privileges` is set.
+- With Flower the proxy joins only the dedicated network `tcloud-flower`, never the backend's `tcloud_default`: an RCE
+  in the edge does not get a network path to Postgres, Redis, RabbitMQ or ClamAV.
+- The base image is pinned by digest; Dependabot bumps it.
 - The proxy mounts the certificate and webroot volumes read-only; only certbot writes them.
 - Certbot writes private keys with mode `600` owned by uid 101 (checked by the Pebble test); no other user in either
   container can read them. Keys never leave the `tcloud-nginx_certs` volume; `.env`, `*.pem` and `*.key` are

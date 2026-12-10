@@ -31,4 +31,9 @@ server {
     location / {
         return 301 https://$host$request_uri;
     }
+
+    location ~ ^/(s|api/public/shares)/ {
+        error_log /var/log/nginx/error.log crit;
+        return 301 https://$host$request_uri;
+    }
 }

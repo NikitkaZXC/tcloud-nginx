@@ -14,7 +14,7 @@ Let's Encrypt certificate). Nothing is installed on the host and nothing is buil
 ```mermaid
 flowchart LR
     client["Browser"] -- ":80 ACME, redirect<br/>:443 HTTPS" --> proxy["proxy<br/>tcloud-nginx"]
-    proxy -- "tcloud-edge" --> frontend["tcloud-frontend:80<br/>SPA, /api proxy"]
+    proxy -- "tcloud-edge" --> frontend["tcloud-frontend:8080<br/>SPA, /api proxy"]
     frontend -- "tcloud_default" --> app["app:8000<br/>tcloud-backend"]
     proxy -. "FLOWER_DOMAIN, allowlist" .-> flower["flower:5555"]
     certbot["certbot<br/>every 12 h"] -- "http-01 files" --> acme[("acme-challenge")]

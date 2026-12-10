@@ -3,9 +3,9 @@ services:
     environment:
       FLOWER_DOMAIN: ${FLOWER_DOMAIN:?Set FLOWER_DOMAIN in .env}
       FLOWER_ALLOW: ${FLOWER_ALLOW:?Set FLOWER_ALLOW in .env}
-    networks: [backend]
+    networks: [flower]
 
 networks:
-  backend:
+  flower:
     external: true
-    name: ${BACKEND_NETWORK:-tcloud_default}
+    name: tcloud-flower

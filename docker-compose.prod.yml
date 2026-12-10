@@ -7,6 +7,8 @@ x-logging: &logging
 x-image: &image
   image: ghcr.io/nikitkazxc/tcloud-nginx:${NGINX_VERSION:-latest}
   read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
   restart: unless-stopped
   logging: *logging
 
