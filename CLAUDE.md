@@ -46,7 +46,8 @@ CI: `.github/workflows/ci.yml` (push to `main` + PRs, concurrency cancels older 
 `Dockerfile` base pinned by digest (`nginx:X.Y.Z-alpine@sha256:…`); Dependabot `.github/dependabot.yml` (docker +
 docker-compose in `/tests`, monthly; not GitHub Actions) bumps tag and digest together.
 Release: release-please (`.github/workflows/release-please.yml`, `release-please-config.json`,
-`.release-please-manifest.json`, `release-type: simple`, bumps `version.txt` + `CHANGELOG.md`); merging the release PR
+`.release-please-manifest.json`, `release-type: simple`, bumps `version.txt` + `CHANGELOG.md`; version parts are one digit, 1.0.9 → 1.1.0, 1.9.9 → 2.0.0:
+the `bump` step picks `release-please-config{,.minor,.major}.json`, change all three together); merging the release PR
 tags `vX.Y.Z` and calls `release.yml` (`workflow_call`; also on a manual `v*.*.*` tag) →
 `ghcr.io/nikitkazxc/tcloud-nginx:{X.Y.Z,X.Y,latest}`.
 

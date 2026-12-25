@@ -17,6 +17,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check single digits in the version and equal release configs
+        run: |
+          grep -qE '"[0-9]\.[0-9]\.[0-9]"' .release-please-manifest.json
+          for bump in minor major; do
+            sed "s/always-bump-patch/always-bump-$bump/" release-please-config.json | diff - "release-please-config.$bump.json"
+          done
       - run: shellcheck scripts/*.sh tests/*.sh
       - run: |
           cp .env.example .env
