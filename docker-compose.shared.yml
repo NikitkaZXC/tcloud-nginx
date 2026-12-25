@@ -1,0 +1,10 @@
+services:
+  proxy:
+    ports: !reset []
+    networks:
+      server-edge:
+        aliases: [tcloud-nginx]
+
+networks:
+  server-edge:
+    external: true
