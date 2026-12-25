@@ -34,7 +34,8 @@ cd tcloud-frontend && make up                                     # 2. веб-п
 cd tcloud-nginx && cp .env.example .env && nano .env && make up   # 3. DOMAIN, ACME_EMAIL; HTTPS через секунды
 ```
 
-На сервере нужны только `docker-compose.prod.yml`, `docker-compose.flower.yml`, `Makefile` и `.env`.
+На сервере нужны только `docker-compose.prod.yml`, `docker-compose.flower.yml`, `docker-compose.shared.yml`, `Makefile` и
+`.env`. Несколько проектов на одном сервере за общим входом: [`SHARED_EDGE=1`](docs/deployment.md#shared-entrance).
 
 ## Команды
 
@@ -42,6 +43,7 @@ cd tcloud-nginx && cp .env.example .env && nano .env && make up   # 3. DOMAIN, A
 |---|---|
 | `make up` | скачать образ и запустить `proxy` и `certbot` |
 | `make update` | то же, что `up`: пересоздаёт контейнеры с новым образом |
+| `make pull` / `make start` | две половины `make up`: только скачать / запустить изменившееся |
 | `make down` | остановить и удалить контейнеры (сертификаты остаются в volume) |
 | `make logs` | логи в реальном времени |
 | `make build-local` | собрать `:local` из `Dockerfile` и запустить |

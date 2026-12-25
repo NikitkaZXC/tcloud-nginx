@@ -34,7 +34,8 @@ cd tcloud-frontend && make up                                     # 2. web app, 
 cd tcloud-nginx && cp .env.example .env && nano .env && make up   # 3. set DOMAIN, ACME_EMAIL; HTTPS in seconds
 ```
 
-The server needs only `docker-compose.prod.yml`, `docker-compose.flower.yml`, `Makefile` and `.env`.
+The server needs only `docker-compose.prod.yml`, `docker-compose.flower.yml`, `docker-compose.shared.yml`, `Makefile` and
+`.env`. Several projects on one server behind a shared entrance: [`SHARED_EDGE=1`](docs/deployment.md#shared-entrance).
 
 ## Commands
 
@@ -42,6 +43,7 @@ The server needs only `docker-compose.prod.yml`, `docker-compose.flower.yml`, `M
 |---|---|
 | `make up` | pull the image and start `proxy` and `certbot` |
 | `make update` | same as `up`: recreates the containers whose image changed |
+| `make pull` / `make start` | the two halves of `make up`: download only / start what changed |
 | `make down` | stop and remove the containers (certificates stay in the volume) |
 | `make logs` | follow the logs |
 | `make build-local` | build `:local` from the `Dockerfile` and run it |

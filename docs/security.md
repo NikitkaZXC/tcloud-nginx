@@ -76,6 +76,12 @@ FORWARDED_ALLOW_IPS=172.31.251.0/24,172.31.250.0/24
 the backend default. Never `*`: any client could then pick its IP and dodge the IP limits. Without it every client
 shares one IP in the backend limits.
 
+With `SHARED_EDGE=1` ([deployment.md](deployment.md#shared-entrance)) the TCP peer is the shared entrance. Port 8444 takes the
+client address from the PROXY protocol, port 8080 from `X-Real-IP`, both only from the subnet of the network `server-edge`,
+`172.31.239.0/24`; for any other peer the address of the connection stays. `$remote_addr` is then the client everywhere:
+limits, logs, `X-Forwarded-For`. Containers of `server-edge` could name any address, so only entrances and proxies belong
+there. Port 8443 never reads the PROXY protocol. `tests/shared.sh` checks all of this.
+
 ## Containers, keys, files
 
 - Both containers run as `nginx` (uid 101), not root: Nginx listens on 8080/8443 (published as 80/443), Certbot uses

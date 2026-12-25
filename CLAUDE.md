@@ -24,6 +24,7 @@ server: backend, frontend, this repo. Overview in `README.md` (English) with a R
 ```bash
 make up            # pull ghcr.io/nikitkazxc/tcloud-nginx:${NGINX_VERSION:-latest} + up -d (adds docker-compose.flower.yml when FLOWER_DOMAIN is set); never builds
 make update        # same as up (recreates containers whose image or env changed)
+make pull / start  # the two halves of up; SHARED_EDGE=1 adds docker-compose.shared.yml (no ports, network server-edge)
 make down          # stop; certificates stay in the tcloud-nginx_certs volume
 make logs          # follow proxy + certbot
 make build-local   # docker build -t ghcr.io/nikitkazxc/tcloud-nginx:local . and run it with NGINX_VERSION=local
@@ -35,7 +36,7 @@ docker run --rm -v "$PWD:/mnt" -w /mnt koalaman/shellcheck:stable scripts/*.sh t
 docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint
 ```
 
-Server needs only `docker-compose.prod.yml`, `docker-compose.flower.yml`, `Makefile`, `.env` (from `.env.example`:
+Server needs only `docker-compose.prod.yml`, `docker-compose.flower.yml`, `docker-compose.shared.yml`, `Makefile`, `.env` (from `.env.example`:
 `DOMAIN`, `ACME_EMAIL`, `CERTBOT_STAGING`, `ACME_SERVER`, `NGINX_VERSION`, `FLOWER_DOMAIN`, `FLOWER_ALLOW`,
 table in `docs/deployment.md`).
 
@@ -83,6 +84,11 @@ tags `vX.Y.Z` and calls `release.yml` (`workflow_call`; also on a manual `v*.*.*
   `tcloud-nginx-test`, Pebble `ghcr.io/letsencrypt/pebble`, stub frontend; checks first issuance, HTTPS switch-on,
   redirect, unknown SNI / no SNI rejected on 443, unknown Host not redirected on 80, key mode `600 nginx`, renewal reload, stale lineage removal, domain change and Flower name add/remove;
   cleans up on exit).
+
+- Shared entrance (`SHARED_EDGE=1`): every server on 8443 also listens on 8444 `ssl proxy_protocol`; client address only from
+  `172.31.239.0/24` (network `server-edge`), on 8080 from `X-Real-IP`. A new server needs both listeners and the real-IP lines;
+  8443 stays without the PROXY protocol. Test: `tests/shared.sh`. The entrance itself is not part of this repo; keep its
+  description neutral, name no other project.
 
 ## Cross-repo contract
 

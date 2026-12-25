@@ -14,7 +14,7 @@ Nothing is built on the server: `make up` pulls `ghcr.io/nikitkazxc/tcloud-nginx
 4. `tcloud-frontend` is up (`make up`): it creates the `tcloud-edge` network this compose joins.
 5. The GHCR packages are public, or the server ran `docker login ghcr.io` with a token that has `read:packages`.
 6. In a directory of its own (for example `/opt/tcloud/tcloud-nginx`) the server has `docker-compose.prod.yml`,
-   `docker-compose.flower.yml`, `Makefile` and `.env` (from `.env.example`). A clone of the repository works too.
+   `docker-compose.flower.yml`, `docker-compose.shared.yml`, `Makefile` and `.env` (from `.env.example`). A clone of the repository works too.
 
 ```bash
 cp .env.example .env && nano .env
@@ -36,6 +36,7 @@ retried every 10 minutes.
 | `ACME_SERVER` | Let's Encrypt production | another ACME directory URL (other CA, Pebble in tests); ignored when `CERTBOT_STAGING=1` |
 | `NGINX_VERSION` | `latest` | image tag: `X.Y.Z`, `X.Y`, `latest`, `local` (`make build-local`) |
 | `FLOWER_DOMAIN` | empty | Flower hostname (same characters as `DOMAIN`); empty disables Flower and drops the name from the certificate |
+| `SHARED_EDGE` | empty | `1` = behind a shared entrance of the server, without own ports ("Shared entrance") |
 | `FLOWER_ALLOW` | empty | comma-separated IPs/CIDRs allowed to open Flower; required with `FLOWER_DOMAIN`; `all`, `*` and `/0` are refused |
 
 The proxy checks `DOMAIN`, `FLOWER_DOMAIN` and `FLOWER_ALLOW` before Nginx starts (`scripts/env-check.sh`) and exits
@@ -48,7 +49,7 @@ together with `tcloud-frontend`, whose container now listens on 8080 (step-by-st
 
 ## Versions and updates
 
-- `make up` / `make update`: `pull` + `up -d`; Compose recreates only the containers whose image or environment
+- `make up` / `make update`: `make pull` + `make start` (`up -d`); Compose recreates only the containers whose image or environment
   changed. Certificates are in the `tcloud-nginx_certs` volume and survive any recreate.
 - Pin a release with `NGINX_VERSION=X.Y.Z` (or `X.Y` for patches only) in `.env`; roll back the same way.
 - `make build-local` builds `ghcr.io/nikitkazxc/tcloud-nginx:local` from the sources and runs it with
@@ -75,6 +76,22 @@ Set `FLOWER_DOMAIN` and `FLOWER_ALLOW` and run `make up`. The Makefile adds `doc
 joins the backend network and serves `https://FLOWER_DOMAIN`, proxying to `flower:5555` with WebSocket headers.
 Addresses outside `FLOWER_ALLOW` get `403`; the rest still need Flower's own login (`FLOWER_USER`/`FLOWER_PASSWORD` in
 the backend). Plain `docker compose` commands need both `-f` files; the Makefile adds them.
+
+## Shared entrance
+
+When several projects live on one server, only one container can hold ports 80 and 443. With `SHARED_EDGE=1` in `.env` the
+Makefile adds `docker-compose.shared.yml`: the proxy publishes no ports and joins the network `server-edge` under the name
+`tcloud-nginx`. The entrance in front of it must:
+
+- be in the network `server-edge` with the subnet `172.31.239.0/24`, and create it before `make up` here
+  (`docker network create --subnet 172.31.239.0/24 server-edge`);
+- pass port 443 for `DOMAIN` and `FLOWER_DOMAIN` through without decryption to `tcloud-nginx:8444`, with the PROXY protocol (v1 or v2), without
+  a time limit for long transfers;
+- send `/.well-known/acme-challenge/` on port 80 for the same names to `tcloud-nginx:8080`, with the client address in
+  `X-Real-IP`, and redirect the rest to https.
+
+Certificates, limits, logs and headers stay here and work with the address of the client ([security.md](security.md#client-ip)).
+To go back, stop the entrance, remove `SHARED_EDGE` and run `make start`. `docker-compose.shared.yml` needs Compose 2.24.4 or newer.
 
 ## IPv4 only
 

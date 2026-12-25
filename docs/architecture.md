@@ -18,7 +18,8 @@ Certbot always come from one tested release. Baked in, no config bind mounts on 
 
 The image runs as `nginx` (uid 101). The `Dockerfile` edits the stock `nginx.conf`: no `user` directive, pid in `/tmp`,
 `worker_connections 8192` (stock 1024), `worker_rlimit_nofile 16384`, `keepalive_timeout 15s` (stock 65), and the
-redacted log variables. Nginx listens on 8080/8443, Compose publishes them as 80/443.
+redacted log variables. Nginx listens on 8080/8443, Compose publishes them as 80/443; 8444 is
+for a shared entrance and is never published.
 
 ## Containers and networks
 
@@ -39,6 +40,9 @@ so it needs no capabilities). `certbot` starts after `proxy` is healthy.
   `FLOWER_ALLOW` to the proxy and joins it to the external network `tcloud-flower` (created by the backend compose,
   only `flower` is on it) to reach `flower:5555`; the edge is never on `tcloud_default`, so the datastores are not
   reachable from it.
+- `docker-compose.shared.yml` (added by the Makefile when `SHARED_EDGE=1`) removes the published ports and joins the
+  external network `server-edge` as `tcloud-nginx`: a shared entrance of the server passes connections to port 8444, which
+  has the same servers as 8443 but reads the client address from the PROXY protocol (deployment.md, "Shared entrance").
 - Upstreams are variables resolved through Docker DNS (`resolver 127.0.0.11 valid=10s`), so the proxy starts even
   when the frontend or Flower is down and follows their restarts.
 

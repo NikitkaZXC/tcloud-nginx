@@ -27,9 +27,12 @@ and how to run it.
   directory before Certbot starts (otherwise Certbot fails and `certbot-loop` sleeps 10 min), and after the renewal a
   served serial different from the first one. The renewal runs with `--no-random-sleep-on-renew`, because `certbot
   renew` without a TTY sleeps a random 1–480 s first.
+- `tests/shared.sh` runs the production compose with the Flower and shared files and a client that plays the shared
+  entrance: the client address of the PROXY protocol reaches the frontend, `FLOWER_ALLOW` and the limits; a container of
+  another network cannot fake it; no port is published.
 - CI (`.github/workflows/ci.yml`) on push to `main` and on pull requests (a new run cancels the previous one): `lint`
-  (shellcheck of `scripts/` and `tests/`, `docker compose config` with and without the Flower file) and `test`
-  (image build, `tests/config.sh`, `tests/acme.sh`). Locally: `docker run --rm -v "$PWD:/mnt" -w /mnt
+  (shellcheck of `scripts/` and `tests/`, `docker compose config` with and without the Flower and shared files) and `test`
+  (image build, `tests/config.sh`, `tests/acme.sh`, `tests/shared.sh`). Locally: `docker run --rm -v "$PWD:/mnt" -w /mnt
   koalaman/shellcheck:stable scripts/*.sh tests/*.sh` and `docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint`.
 - Every action is pinned by full commit SHA with the version in a comment (`@<sha> # vX.Y.Z`); update both
   together. Look up a SHA with `git ls-remote https://github.com/<owner>/<repo> refs/tags/<tag>`.
