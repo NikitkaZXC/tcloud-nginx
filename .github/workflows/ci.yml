@@ -28,6 +28,7 @@ jobs:
           cp .env.example .env
           docker compose -f docker-compose.prod.yml config -q
           docker compose -f docker-compose.prod.yml -f docker-compose.flower.yml config -q
+          docker compose -f docker-compose.prod.yml -f docker-compose.flower.yml -f docker-compose.shared.yml config -q
         env:
           FLOWER_DOMAIN: flower.example.com
           FLOWER_ALLOW: 192.0.2.1
@@ -39,3 +40,4 @@ jobs:
       - run: docker build -t ghcr.io/nikitkazxc/tcloud-nginx:local .
       - run: sh tests/config.sh
       - run: sh tests/acme.sh
+      - run: sh tests/shared.sh

@@ -1,0 +1,50 @@
+name: tcloud-nginx-test
+
+services:
+  proxy:
+    container_name: tcloud-nginx-test
+    networks: [other]
+
+  certbot:
+    container_name: tcloud-certbot-test
+
+  tcloud-frontend:
+    image: nginxinc/nginx-unprivileged:1.31-alpine
+    configs:
+      - {source: stub, target: /etc/nginx/conf.d/default.conf}
+    networks:
+      edge:
+      flower:
+        aliases: [flower]
+
+  # plays the shared entrance: an address of its network and a PROXY header
+  entrance: &idle
+    image: curlimages/curl:8.21.0@sha256:7c12af72ceb38b7432ab85e1a265cff6ae58e06f95539d539b654f2cfa64bb13
+    entrypoint: ["sleep", "infinity"]
+    init: true
+    networks: [server-edge]
+
+  stranger:
+    <<: *idle
+    networks: [other]
+
+configs:
+  stub:
+    content: |
+      server {
+          listen 8080;
+          return 200 "client=$$http_x_forwarded_for proto=$$http_x_forwarded_proto";
+      }
+      server {
+          listen 5555;
+          return 200 "flower client=$$http_x_forwarded_for upgrade=$$http_upgrade";
+      }
+
+networks:
+  edge:
+    name: tcloud-nginx-test
+  flower:
+    name: tcloud-nginx-test-flower
+  server-edge:
+    name: tcloud-nginx-test-edge
+  other:
