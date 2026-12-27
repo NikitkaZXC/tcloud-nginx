@@ -44,8 +44,8 @@ CI: `.github/workflows/ci.yml` (push to `main` + PRs, concurrency cancels older 
 (shellcheck, `docker compose config` with and without the Flower file) and `test` (image build, `tests/config.sh`,
 `tests/acme.sh`). Every action is pinned by full commit SHA with a `# vX.Y.Z` comment; get SHAs with
 `git ls-remote https://github.com/<owner>/<repo> refs/tags/<tag>`, never invent them.
-`Dockerfile` base pinned by digest (`nginx:X.Y.Z-alpine@sha256:…`); Dependabot `.github/dependabot.yml` (docker +
-docker-compose in `/tests`, monthly; not GitHub Actions) bumps tag and digest together.
+`Dockerfile` base pinned by digest (`nginx:X.Y.Z-alpine@sha256:…`);
+tag and digest are changed together by hand.
 Release: release-please (`.github/workflows/release-please.yml`, `release-please-config.json`,
 `.release-please-manifest.json`, `release-type: simple`, bumps `version.txt` + `CHANGELOG.md`; version parts are one digit, 1.0.9 → 1.1.0, 1.9.9 → 2.0.0:
 the `bump` step picks `release-please-config{,.minor,.major}.json`, change all three together); merging the release PR

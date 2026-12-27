@@ -89,7 +89,7 @@ there. Port 8443 never reads the PROXY protocol. `tests/shared.sh` checks all of
   capabilities are dropped and `no-new-privileges` is set.
 - With Flower the proxy joins only the dedicated network `tcloud-flower`, never the backend's `tcloud_default`: an RCE
   in the edge does not get a network path to Postgres, Redis, RabbitMQ or ClamAV.
-- The base image is pinned by digest; Dependabot bumps it.
+- The base image is pinned by digest and updated by hand.
 - The proxy mounts the certificate and webroot volumes read-only; only certbot writes them.
 - Certbot writes private keys with mode `600` owned by uid 101 (checked by the Pebble test); no other user in either
   container can read them. Keys never leave the `tcloud-nginx_certs` volume; `.env`, `*.pem` and `*.key` are

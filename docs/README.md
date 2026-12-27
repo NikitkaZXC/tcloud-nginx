@@ -46,8 +46,7 @@ and how to run it.
   `ghcr.io/nikitkazxc/tcloud-nginx:{X.Y.Z,X.Y,latest}` with OCI labels. `release.yml` also runs on a pushed `v*.*.*`
   tag (a tag made by `GITHUB_TOKEN` triggers nothing, hence the call). Never bump the version or edit released
   `CHANGELOG.md` entries by hand.
-- The `Dockerfile` base image is pinned by digest (`nginx:X.Y.Z-alpine@sha256:…`). Dependabot
-  (`.github/dependabot.yml`: `docker` for the `Dockerfile`, `docker-compose` for the test images in `tests/`, monthly,
-  one grouped PR each) moves tag and digest together; GitHub Actions are not in it (pinned by SHA by hand).
+- The `Dockerfile` base image is pinned by digest (`nginx:X.Y.Z-alpine@sha256:…`). It, the test
+  images in `tests/` and the GitHub Actions (pinned by SHA) are updated by hand.
 - Certbot and OpenSSL come
   from the Alpine packages of the base image, so a base bump updates them too.
