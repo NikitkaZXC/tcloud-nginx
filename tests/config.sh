@@ -42,6 +42,21 @@ echo "$log" | grep -F '[error]' || true
 echo "$log" | grep -F '[error]' | grep -q /plain/upstream || { echo "upstream errors must still reach the error log"; exit 1; }
 if echo "$log" | grep -F '[error]' | grep -q secret; then echo "share token in the error log"; exit 1; fi
 
+log=$(docker run --rm --network "$net" --read-only --tmpfs /tmp:uid=101 --tmpfs /etc/nginx/conf.d:uid=101 --tmpfs /var/cache/nginx:uid=101 \
+    -v "$certs:/etc/letsencrypt/live/tcloud:ro" -e DOMAIN=tcloud.test -e FLOWER_DOMAIN=flower.tcloud.test -e FLOWER_ALLOW=127.0.0.2 \
+    "$image" sh -c '/docker-entrypoint.sh nginx >/dev/null 2>&1 && sleep 1 &&
+        for ip in 127.0.0.1 127.0.0.2; do
+            curl -sk -o /dev/null -w "flower from $ip: %{http_code}\n" --interface "$ip" --connect-to ::127.0.0.1:8443 https://flower.tcloud.test/
+        done
+        for i in $(seq 30); do
+            curl -sk -w " signin: %{http_code}\n" --connect-to ::127.0.0.1:8443 https://tcloud.test/api/auth/signin
+        done | tail -n 1')
+echo "$log"
+for want in 'flower from 127.0.0.1: 403' 'flower from 127.0.0.2: 502' \
+    '{"error":{"code":"rate_limited","message":"Too many requests","retry_after":60}} signin: 429'; do
+    echo "$log" | grep -qxF "$want" || { echo "missing in the edge answers: $want"; exit 1; }
+done
+
 for bad in "DOMAIN=tcloud.test;" "FLOWER_ALLOW=0.0.0.0/0" "FLOWER_ALLOW=::/0" "FLOWER_ALLOW=all" "FLOWER_ALLOW=*" "FLOWER_ALLOW="; do
     if docker run --rm --read-only --tmpfs /tmp:uid=101 --tmpfs /etc/nginx/conf.d:uid=101 --tmpfs /var/cache/nginx:uid=101 \
         -e DOMAIN=tcloud.test -e FLOWER_DOMAIN=flower.tcloud.test -e FLOWER_ALLOW=10.0.0.0/8 -e "$bad" \
