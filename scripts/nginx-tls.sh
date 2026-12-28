@@ -5,7 +5,7 @@ live=/etc/letsencrypt/live/tcloud
 cd /etc/nginx/conf.d
 seen=$(stat -Lc %i:%Y "$live/fullchain.pem" "$live/privkey.pem" 2>/dev/null || true)
 
-if [ ! -f "$live/fullchain.pem" ]; then
+if [ ! -s "$live/fullchain.pem" ]; then
     for f in https.conf flower.conf; do
         [ ! -f "$f" ] || mv "$f" "$f.off"
     done
