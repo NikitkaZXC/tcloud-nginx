@@ -57,7 +57,7 @@ tags `vX.Y.Z` and calls `release.yml` (`workflow_call`; also on a manual `v*.*.*
 - `nginx/default.conf.template`: port 8080, default server (ACME webroot `/var/www/certbot`, `/healthz`, `444`) and a
   `${DOMAIN}` server (ACME, 301 to HTTPS), both `limit_conn perip 20`.
   `nginx/https.conf.template`: 8443 `default_server` with `ssl_reject_handshake on`, then the site for `${DOMAIN}`, one
-  `location /` to `tcloud-frontend:8080` (unbuffered, no body limit, 1 h timeouts, `limit_conn perip 100`) plus exact
+  `location /` to `tcloud-frontend:8080` (unbuffered, no body limit, `client_body_buffer_size 2m` because it is the HTTP/2 upload window, 1 h timeouts, `limit_conn perip 400`) plus exact
   `= /api/auth/signin` and `= /api/auth/refresh` with `limit_req zone=auth`, and `/s/` + `/api/public/shares/` with
   `error_log … crit` (share tokens never reach the error log; the port-80 `${DOMAIN}` server has the same as a regex); 429 body in the backend format with HSTS,
   nosniff and CSP repeated (a location `add_header` drops the inherited ones). `nginx/flower.conf.template`: rendered by

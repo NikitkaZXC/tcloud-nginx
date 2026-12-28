@@ -71,14 +71,14 @@ backend's WebDAV drives (`/dav/<storage>/`, Basic auth): no `limit_except` or me
 `PROPPATCH`, `MKCOL`, `MOVE`, `COPY`, `LOCK`, `UNLOCK` pass like `GET`/`PUT`, and every request header (`Authorization`,
 `Depth`, `Destination`, `Overwrite`, `Lock-Token`, `If`, `Timeout`, `Range`) is forwarded unchanged; large `PUT`s stream
 (no request buffering) and `Range` downloads come back unbuffered. `/dav/` gets no location of its own: the shared
-`limit_conn perip 100` already covers a WebDAV client's parallel connections (Finder, Explorer, rclone use a handful)
+`limit_conn perip 400` already covers a WebDAV client's parallel connections (Finder, Explorer, rclone use a handful)
 next to the web UI, and brute force over Basic auth is the backend's per-IP/per-login limit (security.md).
 
 `client_body_buffer_size 2m` sets the upload speed: without request buffering Nginx offers an HTTP/2 client only this
 much window per stream, so one upload sends at most one buffer per round trip. A 64 MiB `PUT` at 50 ms went from
 1.1 MB/s with the default buffer to 24-28 MB/s. The buffer is allocated per request with a body, not per connection, and is never larger than a
 declared `Content-Length`: requests without a body get none and small JSON bodies stay small. The worst case is 2 MiB
-for each of the 100 parallel requests `limit_conn` allows one IP. Nothing is written to disk, so the tmpfs mounts do not
+for each of the 400 parallel requests `limit_conn` allows one IP. Nothing is written to disk, so the tmpfs mounts do not
 grow.
 
 ## Certificate lifecycle

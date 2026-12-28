@@ -29,7 +29,8 @@ and how to run it.
   renew` without a TTY sleeps a random 1–480 s first.
 - `tests/shared.sh` runs the production compose with the Flower and shared files and a client that plays the shared
   entrance: the client address of the PROXY protocol reaches the frontend, `FLOWER_ALLOW` and the limits; a container of
-  another network cannot fake it; no port is published.
+  another network cannot fake it; no port is published; 200 parallel HTTP/2 requests from one address, held open by a
+  slow stub, all get `200`.
 - CI (`.github/workflows/ci.yml`) on push to `main` and on pull requests (a new run cancels the previous one): `lint`
   (shellcheck of `scripts/` and `tests/`, `docker compose config` with and without the Flower and shared files) and `test`
   (image build, `tests/config.sh`, `tests/acme.sh`, `tests/shared.sh`). Locally: `docker run --rm -v "$PWD:/mnt" -w /mnt

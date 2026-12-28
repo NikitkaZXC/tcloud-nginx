@@ -33,6 +33,9 @@ configs:
     content: |
       server {
           listen 8080;
+          if ($$uri = /slow) {
+              set $$limit_rate 50;
+          }
           return 200 "client=$$http_x_forwarded_for proto=$$http_x_forwarded_proto";
       }
       server {

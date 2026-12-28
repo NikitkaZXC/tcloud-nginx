@@ -104,7 +104,7 @@ and brute force over IPv6 could not be told apart per IP. Real IPv6 needs `enabl
 
 ## Host firewall
 
-Nginx limits concurrent requests per IP (`limit_conn`: 100 on 443, 20 on 80), but connections that are still in the
+Nginx limits concurrent requests per IP (`limit_conn`: 400 on 443, 20 on 80), but connections that are still in the
 TLS handshake, waiting for headers (`client_header_timeout 10s`) or idle in keep-alive (`15s`) are not counted. Each
 worker holds 8192 connections, so a single host can still try to fill them. Cap TCP connections per source IP on the
 host, before Docker. Docker DNATs published ports in `PREROUTING`, so the rule goes into the `DOCKER-USER` chain and
@@ -131,7 +131,8 @@ table inet tcloud-edge {
 }
 ```
 
-The caps sit above the Nginx limits so a normal browser (a few HTTP/2 connections) never hits them; users behind one
+The caps count TCP connections, the Nginx limits count requests: a browser sends up to 128 requests at once over one
+HTTP/2 connection, so 200 connections are far more than it opens, although Nginx allows 400 requests. Users behind one
 NAT share a cap, so raise it if many of them use the site at once. Persist the rules with your distribution's
 `iptables-persistent` / `nftables.service`.
 
