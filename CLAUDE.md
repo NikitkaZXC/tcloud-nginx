@@ -69,19 +69,23 @@ tags `vX.Y.Z` and calls `release.yml` (`workflow_call`; also on a manual `v*.*.*
   the `Dockerfile` puts them into the stock `main` log format, replaces `$remote_user` there with `-` (no Basic auth logins in the log) and also sets `worker_connections 8192`,
   `worker_rlimit_nofile 16384`, `keepalive_timeout 15s` in the stock `nginx.conf`), `snippets/tls.conf` (`listen 8443 ssl`, `http2`, certificate paths, HSTS).
 - One lineage, `tcloud`: every server uses `/etc/letsencrypt/live/tcloud/`. `scripts/certbot.sh` (`certbot-loop`):
-  deletes other lineages, forces renewal when the CA in `renewal/tcloud.conf` differs from the wanted one
+  deletes other lineages, repairs a `tcloud` lineage whose renewal conf lacks `[renewalparams]` (interrupted issuance: partial
+  files are removed, a working certificate gets a minimal conf and a forced renewal), forces renewal when the CA in `renewal/tcloud.conf` differs from the wanted one
   (`CERTBOT_STAGING`/`ACME_SERVER`), runs `certbot certonly --webroot --cert-name tcloud --domains DOMAIN[,FLOWER_DOMAIN]
-  --keep-until-expiring` (Certbot reissues by itself when the names differ, both ways); every 12 h, 10 min after an error.
-- `scripts/nginx-tls.sh` (`/docker-entrypoint.d/40-…`): records the certificate state first, then no certificate → `https.conf`/`flower.conf` renamed to
+  --keep-until-expiring` (Certbot reissues by itself when the names differ, both ways); every 12 h, 1 h after an error
+  (more often and Let's Encrypt pauses the name after 1,152 failures in a row; to retry at once: `docker restart
+  tcloud-certbot`, after an `.env` change `make up`).
+- `scripts/nginx-tls.sh` (`/docker-entrypoint.d/40-…`): records the certificate state first, then no or empty certificate → `https.conf`/`flower.conf` renamed to
   `*.conf.off`; a background watcher stats `fullchain.pem`/`privkey.pem` every 2 s and on change re-enables them and
   `nginx -s reload`.
 - Image runs as `nginx` (uid 101): `user` directive removed, pid in `/tmp`, ports 8080/8443 published as 80/443.
   Compose: both containers `cap_drop: [ALL]`, `no-new-privileges`, `read_only` with tmpfs (`uid=101`) for written paths, volumes `certs` (ro in proxy) and
   `acme-challenge` (ro in proxy), healthchecks (`/healthz`; certbot `openssl x509 -checkend 604800`), `certbot` waits
   for a healthy `proxy`, `restart: unless-stopped`, json-file logs 50 MB × 5.
-- Tests: `tests/config.sh` (read-only container, all templates incl. Flower, `nginx -t`, bad env values refuse to start), `tests/acme.sh` +
+- Tests: `tests/config.sh` (read-only container, all templates incl. Flower, `nginx -t`, the Flower allowlist answers 403 / lets in, the
+  edge's own 429, bad env values refuse to start), `tests/acme.sh` +
   `tests/docker-compose.acme.yml` + `tests/pebble-config.json` (project `tcloud-nginx-test`, network
-  `tcloud-nginx-test`, Pebble `ghcr.io/letsencrypt/pebble`, stub frontend; checks first issuance, HTTPS switch-on,
+  `tcloud-nginx-test`, Pebble `ghcr.io/letsencrypt/pebble`, stub frontend; checks first issuance, recovery from an interrupted one, HTTPS switch-on,
   redirect, unknown SNI / no SNI rejected on 443, unknown Host not redirected on 80, key mode `600 nginx`, renewal reload, stale lineage removal, domain change and Flower name add/remove;
   cleans up on exit).
 
