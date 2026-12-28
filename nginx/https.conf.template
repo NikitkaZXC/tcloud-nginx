@@ -12,6 +12,7 @@ server {
 
     gzip off;
     client_max_body_size 0;
+    client_body_buffer_size 2m;
     limit_conn perip 100;
     limit_conn_status 429;
     limit_req_status 429;
