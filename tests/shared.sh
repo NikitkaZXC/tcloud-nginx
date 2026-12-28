@@ -66,6 +66,8 @@ echo "3. limits count the client"
 codes=$(as 192.0.2.8 --parallel -X POST -o /dev/null -w '%{http_code}\n' "$site/api/auth/signin?[1-60]")
 expect "flood" "$codes" 429
 [ "$(as 192.0.2.9 -X POST -o /dev/null -w '%{http_code}' $site/api/auth/signin)" = 200 ] || fail "another client must not be limited"
+codes=$(as 192.0.2.12 --parallel --parallel-max 200 -o /dev/null -w '%{http_version} %{http_code}\n' "$site/slow?[1-200]")
+[ "$(echo "$codes" | grep -cx '2 200')" = 200 ] || fail "200 parallel requests of one page: $(echo "$codes" | sort | uniq -c)"
 
 echo "4. port 80"
 $compose exec -T entrance curl -sS -o /dev/null -H 'Host: tcloud.test' -H 'X-Real-IP: 192.0.2.10' http://tcloud-nginx:8080/friend

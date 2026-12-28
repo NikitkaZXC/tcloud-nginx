@@ -12,7 +12,7 @@ server {
 
     gzip off;
     client_max_body_size 0;
-    limit_conn perip 100;
+    limit_conn perip 400;
     limit_conn_status 429;
     limit_req_status 429;
     error_page 429 = @too_many_requests;

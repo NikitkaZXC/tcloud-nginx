@@ -71,7 +71,7 @@ backend's WebDAV drives (`/dav/<storage>/`, Basic auth): no `limit_except` or me
 `PROPPATCH`, `MKCOL`, `MOVE`, `COPY`, `LOCK`, `UNLOCK` pass like `GET`/`PUT`, and every request header (`Authorization`,
 `Depth`, `Destination`, `Overwrite`, `Lock-Token`, `If`, `Timeout`, `Range`) is forwarded unchanged; large `PUT`s stream
 (no request buffering) and `Range` downloads come back unbuffered. `/dav/` gets no location of its own: the shared
-`limit_conn perip 100` already covers a WebDAV client's parallel connections (Finder, Explorer, rclone use a handful)
+`limit_conn perip 400` already covers a WebDAV client's parallel connections (Finder, Explorer, rclone use a handful)
 next to the web UI, and brute force over Basic auth is the backend's per-IP/per-login limit (security.md).
 
 ## Certificate lifecycle
