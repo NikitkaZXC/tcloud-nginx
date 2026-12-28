@@ -89,7 +89,11 @@ Nginx always points at it, so a domain change can never leave Nginx on an old li
 ```mermaid
 flowchart TD
     start["certbot-loop starts<br/>(proxy healthy)"] --> clean["delete every lineage except tcloud"]
-    clean --> server{"renewal conf server<br/>= wanted CA?"}
+    clean --> conf{"renewal/tcloud.conf<br/>complete?"}
+    conf -- "yes" --> server
+    conf -- "no, certificate works" --> rebuild["write a minimal conf"] --> force
+    conf -- "no certificate or partial files" --> wipe["remove the tcloud files"] --> run
+    server{"renewal conf server<br/>= wanted CA?"}
     server -- "no (staging ↔ prod, ACME_SERVER)" --> force["--force-renewal"]
     server -- "yes / first run" --> run
     force --> run["certbot certonly --webroot --cert-name tcloud<br/>-d DOMAIN[,FLOWER_DOMAIN] --keep-until-expiring"]
@@ -106,6 +110,12 @@ flowchart TD
   `CERTBOT_STAGING=1`. When the CA differs from the one in `renewal/tcloud.conf`, the next run forces a new
   certificate, so switching staging off needs no manual step.
 - Stale lineages (left by older layouts or a manual `certbot` run) are deleted at every run.
+  When `certbot delete` cannot read a broken one, its files are removed directly.
+- Interrupted first issuance: Certbot creates an empty `renewal/tcloud.conf` first and fills it last, so a full disk or
+  a kill in between leaves a lineage it considers broken; it would then issue into `live/tcloud-0001`, which Nginx never
+  reads. Before each run the loop checks that the conf has its last section, `[renewalparams]`. If not, partial files are removed and
+  the certificate is issued again; a complete, unexpired certificate is never removed: the loop writes a conf that
+  points at it and forces a renewal in place, so it is served until the new one is saved.
 - `DOMAIN`, `FLOWER_DOMAIN`, `CERTBOT_STAGING`, `ACME_SERVER` changes in `.env` take effect on `make up` (Compose
   recreates the containers whose environment changed; the loop runs at start).
 
@@ -113,7 +123,7 @@ flowchart TD
 
 `40-nginx-tls.sh` runs in the entrypoint before Nginx starts:
 
-1. no `live/tcloud/fullchain.pem` yet: `https.conf` and `flower.conf` are renamed to `*.conf.off`, Nginx starts with
+1. no `live/tcloud/fullchain.pem` yet, or an empty one: `https.conf` and `flower.conf` are renamed to `*.conf.off`, Nginx starts with
    HTTP only (ACME and the redirect work);
 2. a background watcher checks the inode and mtime of `fullchain.pem` and `privkey.pem` every 2 s; on any change it
    re-enables the `*.conf.off` files and runs `nginx -s reload` (graceful, no dropped connections).

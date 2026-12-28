@@ -31,6 +31,16 @@ wait_for() {
     echo "$out"
 }
 
+only_tcloud() {
+    [ "$($compose exec -T certbot sh -c 'cd /etc/letsencrypt && ls live archive renewal | grep -v README | xargs')" = \
+        "archive: tcloud live: tcloud renewal: tcloud.conf" ] || { echo "lineages other than tcloud are left"; exit 1; }
+}
+
+break_lineage() {
+    $compose rm -sf certbot >/dev/null 2>&1
+    $compose run --rm --no-deps -T certbot sh -euc "cd /etc/letsencrypt; $1" </dev/null
+}
+
 docker network create tcloud-nginx-test >/dev/null
 $compose create pebble >/dev/null
 $compose cp pebble:/test/certs/pebble.minica.pem tests/pebble.minica.pem >/dev/null
@@ -71,5 +81,37 @@ DOMAIN=new.tcloud.test $compose up -d certbot
 wait_for new.tcloud.test 'Name:[a-z]*DNS:new.tcloud.test$'
 [ "$($compose exec -T certbot ls /etc/letsencrypt/live | grep -v README)" = tcloud ] || { echo "stale lineage left"; exit 1; }
 [ "$($compose ps --format '{{.Health}}' certbot)" != unhealthy ]
+
+echo "4. an interrupted first issuance: only an empty renewal conf"
+break_lineage 'rm -r live/tcloud archive/tcloud; : > renewal/tcloud.conf'
+$compose up -d --wait --force-recreate proxy
+[ -z "$(served tcloud.test)" ] || { echo "HTTPS must be off without a certificate"; exit 1; }
+$compose up -d certbot
+wait_for tcloud.test DNS:tcloud.test
+only_tcloud
+
+echo "5. an interrupted first issuance: partial files, and a broken tcloud-0001 next to them"
+break_lineage ': > renewal/tcloud.conf; : > live/tcloud/fullchain.pem; rm live/tcloud/README
+    cp -a live/tcloud live/tcloud-0001; cp -a archive/tcloud archive/tcloud-0001; : > renewal/tcloud-0001.conf'
+$compose up -d --wait --force-recreate proxy
+[ -z "$(served tcloud.test)" ] || { echo "HTTPS must be off without a certificate"; exit 1; }
+$compose up -d certbot
+partial=$(wait_for tcloud.test DNS:tcloud.test)
+only_tcloud
+
+echo "6. a working certificate without its renewal conf is kept until the new one is issued"
+break_lineage ': > renewal/tcloud.conf'
+ACME_SERVER=https://pebble:1/dir $compose up -d certbot
+i=0
+until $compose logs --no-color certbot | grep -q 'Connection refused'; do
+    i=$((i + 1))
+    [ "$i" -lt 60 ] || { echo "certbot did not try the unreachable CA"; exit 1; }
+    sleep 1
+done
+$compose up -d --wait --force-recreate proxy
+[ "$(served tcloud.test)" = "$partial" ] || { echo "the working certificate was lost"; exit 1; }
+$compose up -d certbot
+wait_for tcloud.test DNS:tcloud.test "$partial"
+only_tcloud
 
 echo "ACME end-to-end test passed"

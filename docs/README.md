@@ -22,7 +22,9 @@ and how to run it.
   shared webroot; HTTPS switch-on and proxying to the frontend; HTTP redirects to HTTPS; an unknown SNI and a client
   without SNI are rejected on 443 and an unknown `Host` on 80 is not redirected; the private key is `600` and
   owned by `nginx`; a forced renewal is served without a restart; a stale lineage is deleted; changing `DOMAIN` and
-  adding then removing `FLOWER_DOMAIN` reissue the certificate with exactly the configured names. It removes its
+  adding then removing `FLOWER_DOMAIN` reissue the certificate with exactly the configured names; after an
+  interrupted first issuance (an empty renewal conf, alone or with partial files) the certificate still lands in
+  `live/tcloud`, and a working certificate without its conf survives a failed run. It removes its
   containers, volumes and network on exit. Each wait polls a concrete condition with a timeout: Pebble answering its
   directory before Certbot starts (otherwise Certbot fails and `certbot-loop` sleeps 10 min), and after the renewal a
   served serial different from the first one. The renewal runs with `--no-random-sleep-on-renew`, because `certbot
