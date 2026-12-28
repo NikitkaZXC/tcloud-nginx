@@ -24,7 +24,8 @@ make logs    # "Successfully received certificate", then the proxy reloads withi
 
 On the first start there is no certificate: the proxy serves HTTP only (ACME challenges and the redirect), certbot
 obtains the certificate through the shared webroot, and HTTPS is switched on about 2 s later. A failed attempt is
-retried every 10 minutes.
+retried after 1 hour (why: [architecture.md](architecture.md)). To retry at once: after fixing DNS or the firewall run
+`docker restart tcloud-certbot`; after changing `.env` run `make up`, because a restart keeps the old values.
 
 ## `.env`
 
@@ -150,6 +151,7 @@ Then remove the old volumes: `docker volume rm tcloud-nginx_letsencrypt tcloud-n
 | `network tcloud-edge declared as external, but could not be found` | start `tcloud-frontend` first |
 | certbot: `Timeout during connect` / `Connection refused` | DNS of every name points here, port 80 is open, nothing else holds port 80; `curl http://DOMAIN/healthz` from outside |
 | certbot: `too many certificates` / rate limited | use `CERTBOT_STAGING=1` while testing; wait for the Let's Encrypt window |
+| certbot: issuance for a name is paused (too many failed attempts in a row) | fix the cause first (DNS of every name, or remove an unused `FLOWER_DOMAIN` and `make up`); then open the Self-Service Portal link from the error in `make logs`, unpause the name and run `docker restart tcloud-certbot`. Fixing DNS alone does not lift the pause |
 | HTTPS does not come up | `make logs`: certbot never succeeded (the proxy keeps HTTPS off without a certificate); `docker exec tcloud-nginx ls /etc/nginx/conf.d` shows `*.conf.off` until then |
 | `502` on the site | `tcloud-frontend` is down or not on `tcloud-edge` (`docker network inspect tcloud-edge`) |
 | `403` on Flower | your IP is not in `FLOWER_ALLOW` |
@@ -157,7 +159,7 @@ Then remove the old volumes: `docker volume rm tcloud-nginx_letsencrypt tcloud-n
 | `https://<server IP>/` or another name fails the TLS handshake | expected: only `DOMAIN` and `FLOWER_DOMAIN` are served; port 80 closes unknown names without a reply (`444`) |
 | every user shares one IP in backend limits | backend `FORWARDED_ALLOW_IPS` (security.md) |
 | config change not applied | `make check` (`nginx -t`), `make reload`; image changes need `make update` |
-| `certbot` unhealthy | no certificate after 15 min or it expires within 7 days: renewals fail, see `make logs` |
+| `certbot` unhealthy | no certificate after 15 min or it expires within 7 days: renewals fail, see `make logs`; fix the cause, then `docker restart tcloud-certbot` (after an `.env` change `make up`) |
 
 Certificates and the ACME account key live in the `tcloud-nginx_certs` volume; back it up only if you want to avoid a
 re-issue (it contains private keys). Let's Encrypt no longer runs OCSP, so stapling is not configured.

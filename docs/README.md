@@ -24,7 +24,7 @@ and how to run it.
   owned by `nginx`; a forced renewal is served without a restart; a stale lineage is deleted; changing `DOMAIN` and
   adding then removing `FLOWER_DOMAIN` reissue the certificate with exactly the configured names. It removes its
   containers, volumes and network on exit. Each wait polls a concrete condition with a timeout: Pebble answering its
-  directory before Certbot starts (otherwise Certbot fails and `certbot-loop` sleeps 10 min), and after the renewal a
+  directory before Certbot starts (otherwise Certbot fails and `certbot-loop` sleeps 1 h), and after the renewal a
   served serial different from the first one. The renewal runs with `--no-random-sleep-on-renew`, because `certbot
   renew` without a TTY sleeps a random 1–480 s first.
 - `tests/shared.sh` runs the production compose with the Flower and shared files and a client that plays the shared

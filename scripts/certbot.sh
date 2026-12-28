@@ -27,6 +27,6 @@ while :; do
     if issue; then
         sleep 12h & wait $!
     else
-        sleep 10m & wait $!
+        sleep 1h & wait $!
     fi
 done
