@@ -98,9 +98,9 @@ flowchart TD
     server -- "yes / first run" --> run
     force --> run["certbot certonly --webroot --cert-name tcloud<br/>-d DOMAIN[,FLOWER_DOMAIN] --keep-until-expiring"]
     run -- "ok" --> sleep12["sleep 12 h"]
-    run -- "error" --> sleep10["sleep 10 min"]
+    run -- "error" --> sleep1["sleep 1 h"]
     sleep12 --> clean
-    sleep10 --> clean
+    sleep1 --> clean
 ```
 
 - Names: `--cert-name tcloud` with `--domains` makes Certbot reissue whenever the configured names differ from the
@@ -109,6 +109,11 @@ flowchart TD
 - CA: `ACME_SERVER` (default Let's Encrypt production), or the Let's Encrypt staging directory with
   `CERTBOT_STAGING=1`. When the CA differs from the one in `renewal/tcloud.conf`, the next run forces a new
   certificate, so switching staging off needs no manual step.
+- Retry: 1 h after an error, because Let's Encrypt [limits failures](https://letsencrypt.org/docs/rate-limits/) per
+  name and account: 5 failed authorizations an hour, and after 1,152 consecutive ones (one is forgiven per day) the name
+  is paused until someone unpauses it. Hourly attempts reach the pause in about 50 days, longer than the 30-day renewal
+  window; every 10 minutes would take about 10. All names share one certificate, so one broken name (such as a
+  `FLOWER_DOMAIN` without DNS) stops the renewal of all of them.
 - Stale lineages (left by older layouts or a manual `certbot` run) are deleted at every run.
   When `certbot delete` cannot read a broken one, its files are removed directly.
 - Interrupted first issuance: Certbot creates an empty `renewal/tcloud.conf` first and fills it last, so a full disk or
