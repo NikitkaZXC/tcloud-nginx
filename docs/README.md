@@ -14,7 +14,8 @@ and how to run it.
 - `make test` builds `ghcr.io/nikitkazxc/tcloud-nginx:local`, runs `tests/config.sh` (renders every template with
   `DOMAIN`, `FLOWER_DOMAIN`, `FLOWER_ALLOW` and a self-signed certificate, then `nginx -t` inside the image, read-only
   like in production; then checks access-log redaction, that an upstream failure reaches the error log for a plain
-  path but not for share paths (on its own throwaway network, so Docker DNS answers), and that a bad `DOMAIN` or
+  path but not for share paths (on its own throwaway network, so Docker DNS answers), that Flower answers `403` to an
+  address outside `FLOWER_ALLOW` and not to one inside it, the edge's own `429` on sign-in, and that a bad `DOMAIN` or
   `FLOWER_ALLOW` such as `0.0.0.0/0`, `::/0`, `all`, `*` or empty refuses to start) and `tests/acme.sh` (the ACME end-to-end test below). Needs only Docker.
 - `tests/acme.sh` runs the production compose with `tests/docker-compose.acme.yml` (project `tcloud-nginx-test`, own
   network, no host ports) against [Pebble](https://github.com/letsencrypt/pebble), the Let's Encrypt test CA, with a
